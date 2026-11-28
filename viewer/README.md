@@ -164,6 +164,21 @@ Confirm movement by observing the game camera. A successful event submission
 only confirms that the tool called the event posting API. Gameplay acceptance,
 movement calibration and target tracking still require runtime verification.
 
+`--tap hid|session|annotated` selects the Quartz event posting location.
+`--activate` asks the program to bring the running GeForce NOW app forward
+before the countdown. Permissions belong to the launching app or terminal;
+check the actual process ancestry when diagnosing authorization failures.
+
+The November 28, 2026 development-host experiment used macOS 27.2.1 and
+GeForce NOW 2.0.90.138 in a CS2 practice map. HID posting with horizontal totals
+of 40 and 200, session posting with a horizontal total of 200, and annotated
+session posting with a vertical total of 120 completed their API calls.
+Visual comparisons showed no clear corresponding camera rotation. Escape
+input through the development computer-control tool opened the game menu.
+These observations leave the cause of the mouse behavior unresolved.
+Independent application launch, virtual HID registration and gameplay acceptance
+remain pending. The user paused further GeForce NOW testing after this run.
+
 ### Viewer build
 
 ```sh

@@ -6,10 +6,13 @@ import Foundation
 // --check only inspects permissions. --run explicitly enables event posting.
 struct ProbeOptions {
     var run = false
+    var activate = false
     var dx = 40
     var dy = 0
     var steps = 20
     var delay = 5.0
+    var tap = CGEventTapLocation.cghidEventTap
+    var tapName = "hid"
 
     init(arguments: [String]) throws {
         var index = 0
@@ -17,8 +20,9 @@ struct ProbeOptions {
             let flag = arguments[index]
             switch flag {
             case "--run": run = true
+            case "--activate": activate = true
             case "--check": break
-            case "--dx", "--dy", "--steps", "--delay":
+            case "--dx", "--dy", "--steps", "--delay", "--tap":
                 index += 1
                 guard index < arguments.count else {
                     throw ProbeError.message("\(flag) 缺少数值")
@@ -28,6 +32,17 @@ struct ProbeOptions {
                 case "--dx": dx = try Self.integer(value)
                 case "--dy": dy = try Self.integer(value)
                 case "--steps": steps = try Self.integer(value)
+                case "--tap":
+                    let taps: [String: CGEventTapLocation] = [
+                        "hid": .cghidEventTap,
+                        "session": .cgSessionEventTap,
+                        "annotated": .cgAnnotatedSessionEventTap,
+                    ]
+                    guard let location = taps[value] else {
+                        throw ProbeError.message("tap 必须为 hid、session 或 annotated")
+                    }
+                    tap = location
+                    tapName = value
                 default:
                     guard let seconds = Double(value), seconds.isFinite else {
                         throw ProbeError.message("倒计时必须是有限数值")
@@ -65,7 +80,16 @@ func runProbe(_ options: ProbeOptions) throws {
     print("鼠标事件发送权限 \(permitted ? "已授权" : "待授权")")
     guard options.run else { return }
     guard permitted else {
-        throw ProbeError.message("请在系统设置的隐私与安全性 → 辅助功能中授权此工具或运行它的终端，再重试")
+        throw ProbeError.message("请在系统设置的隐私与安全性 → 辅助功能（部分系统为设备控制和数据访问）中授权实际启动此工具的 App 或终端，再重试")
+    }
+
+    if options.activate {
+        guard let application = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleIdentifier == "com.nvidia.gfnpc.mall"
+        }), application.activate(options: []) else {
+            throw ProbeError.message("无法激活 GeForce NOW，请手动切到游戏后重试")
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
     }
 
     print("\(options.delay) 秒后发送 dx=\(options.dx)，dy=\(options.dy)，共 \(options.steps) 步。请切到 GeForce NOW 游戏画面。")
@@ -79,6 +103,7 @@ func runProbe(_ options: ProbeOptions) throws {
     guard let source = CGEventSource(stateID: .hidSystemState) else {
         throw ProbeError.message("无法创建鼠标事件源")
     }
+    print("前台进程 \(target.bundleIdentifier ?? "unknown")，PID=\(target.processIdentifier)，投递位置 \(options.tapName)")
     var sentX = 0
     var sentY = 0
     for step in 1...options.steps {
@@ -101,7 +126,7 @@ func runProbe(_ options: ProbeOptions) throws {
             }
             event.setIntegerValueField(.mouseEventDeltaX, value: Int64(stepX))
             event.setIntegerValueField(.mouseEventDeltaY, value: Int64(stepY))
-            event.post(tap: .cghidEventTap)
+            event.post(tap: options.tap)
         }
         sentX = nextX
         sentY = nextY
@@ -120,6 +145,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
     左移 /tmp/gfn-mouse-probe --run --dx -40 --dy 0 --delay 5
     下移 /tmp/gfn-mouse-probe --run --dx 0 --dy 40 --delay 5
     可选 --steps 20，每步间隔 10 ms。dx/dy 为事件位移单位。
+    可选 --tap hid|session|annotated，默认 hid，用于比较系统事件投递位置。
+    可选 --activate，发送前将已运行的 GeForce NOW 切到前台。
     默认只检查权限。运行前进入练习地图并关闭菜单，倒计时内切回游戏。
     输出“事件已提交”后，仍需观察游戏视角确认是否生效。
     """)
