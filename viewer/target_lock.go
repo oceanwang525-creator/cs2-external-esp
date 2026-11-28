@@ -81,7 +81,8 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 		l.reset()
 		l.view = view
 	}
-	if l.lastFrame == f {
+	if l.lastFrame != nil && (l.lastFrame == f ||
+		(l.lastFrame.Seq == f.Seq && l.lastFrame.HostTimeMS == f.HostTimeMS)) {
 		return l.status
 	}
 	l.lastFrame = f

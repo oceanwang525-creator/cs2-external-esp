@@ -304,7 +304,11 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 	}
 
 	if o.followTest {
-		fmt.Printf("follow test: %d\n", int(C.ov_follow_test()))
+		ok := int(C.ov_follow_test())
+		fmt.Printf("follow test: %d\n", ok)
+		if ok != 1 {
+			return nil, fmt.Errorf("window follow test failed")
+		}
 		return nil, nil
 	}
 

@@ -1382,6 +1382,20 @@ int ov_selftest_dump(const char *path) {
   return ok;
 }
 
+// WindowServer updates are asynchronous, including first-launch registration.
+// Poll the real query used by the overlay until the test window is observable.
+static int ov_wait_test_bounds(uint32_t wid, double previousWidth, double previousHeight,
+                               double *x, double *y, double *w, double *h) {
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+  do {
+    ov_pump();
+    if (ov_window_bounds_by_id(wid, x, y, w, h) && *w > 0 && *h > 0 &&
+        (previousWidth == 0 || (fabs(*w - previousWidth) > 100 && fabs(*h - previousHeight) > 100))) return 1;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  } while (deadline.timeIntervalSinceNow > 0);
+  return 0;
+}
+
 // ov_follow_test verifies that window bounds are re-read as the window moves.
 int ov_follow_test(void) {
   NSWindow *probe = [[NSWindow alloc] initWithContentRect:NSMakeRect(120, 140, 400, 300)
@@ -1389,26 +1403,30 @@ int ov_follow_test(void) {
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
   probe.title = @"follow test";
+  [probe center];
   [probe orderFrontRegardless];
-  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 
   uint32_t wid = (uint32_t)probe.windowNumber;
 
   double x1 = 0, y1 = 0, w1 = 0, h1 = 0;
-  int ok1 = ov_window_bounds_by_id(wid, &x1, &y1, &w1, &h1);
+  int ok1 = ov_wait_test_bounds(wid, 0, 0, &x1, &y1, &w1, &h1);
 
-  [probe setFrame:NSMakeRect(320, 220, 640, 480) display:NO];
-  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  NSRect moved = probe.frame;
+  moved.origin.x += 100;
+  moved.origin.y += 80;
+  moved.size.width += 240;
+  moved.size.height += 180;
+  [probe setFrame:moved display:YES];
 
   double x2 = 0, y2 = 0, w2 = 0, h2 = 0;
-  int ok2 = ov_window_bounds_by_id(wid, &x2, &y2, &w2, &h2);
+  int ok2 = ov_wait_test_bounds(wid, w1, h1, &x2, &y2, &w2, &h2);
 
   [probe orderOut:nil];
 
   fprintf(stderr, "[follow] before %.0fx%.0f at %.0f,%.0f | after %.0fx%.0f at %.0f,%.0f\n",
           w1, h1, x1, y1, w2, h2, x2, y2);
 
-  return (ok1 && ok2 && (w2 != w1 || h2 != h1)) ? 1 : 0;
+  return (ok1 && ok2 && (x2 != x1 || y2 != y1)) ? 1 : 0;
 }
 
 // ov_overlay_dump writes the current overlay bitmap to a PNG, for tests.

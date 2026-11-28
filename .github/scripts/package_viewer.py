@@ -84,6 +84,7 @@ elif system == "Darwin":
         applications.symlink_to("/Applications", target_is_directory=True)
     run(["codesign", "--force", "--sign", "-", str(contents.parent)])
     run(["codesign", "--verify", "--deep", "--strict", str(contents.parent)])
+    run([str(executable), "--follow-test"])
     package = OUTPUT / f"CS2-Remote-Viewer-GeForceNOW-arm64-{VERSION}.dmg"
     run(["hdiutil", "create", "-volname", f"CS2 Remote Viewer {VERSION}", "-srcfolder", str(staging),
          "-format", "UDZO", "-ov", str(package)])
@@ -102,6 +103,7 @@ report = {
     "platform": system,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
     "tests": "Viewer tests and go vet passed before this packaging step",
+    "packaged_self_test": "window-follow" if system == "Darwin" else "mouse-probe zero-input self-test and permission check",
     "remaining_validation": [
         "Physical Windows/macOS desktop mouse movement and hold-key behavior",
         "Live host-to-viewer target lock and sensitivity calibration",

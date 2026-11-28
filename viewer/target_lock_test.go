@@ -71,6 +71,13 @@ func TestTargetLockMovesOncePerFrameAndCloses(t *testing.T) {
 		t.Fatal("same snapshot moved twice")
 	}
 	copyFrame := *snap.Frame
+	// A separately parsed retransmission still describes the same host tick.
+	snap.Frame = &copyFrame
+	l.step(snap, "steam:1", cfg, true, true, now.Add(2*time.Millisecond))
+	if len(m.moves) != 1 {
+		t.Fatal("retransmitted snapshot moved twice")
+	}
+	copyFrame.Seq++
 	snap.Frame = &copyFrame
 	snap.FrameAt = now.Add(16 * time.Millisecond)
 	l.step(snap, "steam:1", cfg, true, true, snap.FrameAt)
@@ -137,6 +144,7 @@ func TestTargetLockRetainsTargetAndResetsOnRelease(t *testing.T) {
 	closer.Index, closer.SteamID = 3, 3
 	closer.Bones = []Vec3{{X: 100, Y: -1}}
 	f := *snap.Frame
+	f.Seq++
 	f.Players = []Player{f.Players[0], closer, old}
 	snap.Frame, snap.FrameAt = &f, now.Add(16*time.Millisecond)
 	l.step(snap, "", cfg, true, true, snap.FrameAt)
@@ -148,6 +156,7 @@ func TestTargetLockRetainsTargetAndResetsOnRelease(t *testing.T) {
 		t.Fatal("release retained target")
 	}
 	newFrame := f
+	newFrame.Seq++
 	snap.Frame, snap.FrameAt = &newFrame, now.Add(32*time.Millisecond)
 	l.step(snap, "", cfg, true, true, snap.FrameAt)
 	if l.target != "steam:3" {
@@ -183,6 +192,7 @@ func TestTargetLockResetsAcrossCameraAndTargetLoss(t *testing.T) {
 	// Switch to the opposite team through the host-camera option. A retained
 	// target from the previous owner must never carry over as a teammate.
 	f := *snap.Frame
+	f.Seq++
 	f.Camera.HostIndex = 2
 	f.Players = append([]Player(nil), f.Players...)
 	f.Players[1].EyePos = Vec3{X: 100}
@@ -196,6 +206,7 @@ func TestTargetLockResetsAcrossCameraAndTargetLoss(t *testing.T) {
 	}
 	count := len(m.moves)
 	dead := f
+	dead.Seq++
 	dead.Players = append([]Player(nil), f.Players...)
 	dead.Players[0].Flags = 0
 	snap.Frame, snap.FrameAt = &dead, now.Add(32*time.Millisecond)
