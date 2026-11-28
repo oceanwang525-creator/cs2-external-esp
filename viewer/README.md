@@ -179,6 +179,14 @@ These observations leave the cause of the mouse behavior unresolved.
 Independent application launch, virtual HID registration and gameplay acceptance
 remain pending. The user paused further GeForce NOW testing after this run.
 
+### Experimental standalone macOS virtual HID mouse lab
+
+For host-independent virtual HID mouse compatibility testing using Apple's
+`CoreHID` (`HIDVirtualDevice`), see [`macos-vhid-mouse/README.md`](../macos-vhid-mouse/README.md)
+and build with `./macos-vhid-mouse/build.sh`. Real virtual HID device creation on
+SIP-enabled macOS requires an Apple-provisioned `com.apple.developer.hid.virtual.device`
+entitlement; desktop movement and GeForce NOW runtime effects remain unverified.
+
 ### Viewer build
 
 ```sh

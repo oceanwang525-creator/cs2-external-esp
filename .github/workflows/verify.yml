@@ -55,6 +55,12 @@ jobs:
           set -euo pipefail
           swiftc -swift-version 6 -warnings-as-errors -O scripts/gfn_mouse_probe.swift -o "$RUNNER_TEMP/gfn-mouse-probe"
           "$RUNNER_TEMP/gfn-mouse-probe" --help
+      - name: Build and self-test macOS virtual HID mouse lab
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="$RUNNER_TEMP/macos-vhid-mouse" ./macos-vhid-mouse/build.sh
+          "$RUNNER_TEMP/macos-vhid-mouse/CS2 Virtual HID Mouse Lab.app/Contents/MacOS/cs2-vhid-mouse-lab" --check-status
       - name: Build and package tested viewer
         run: python .github/scripts/package_viewer.py
       - name: Upload verified viewer artifacts
