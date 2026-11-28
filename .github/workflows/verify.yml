@@ -49,6 +49,12 @@ jobs:
             go test -count=1 -v ./... | tee "$RUNNER_TEMP/viewer-tests.log"
           fi
           go vet ./...
+      - name: Compile macOS mouse probe
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          swiftc -swift-version 6 -warnings-as-errors -O scripts/gfn_mouse_probe.swift -o "$RUNNER_TEMP/gfn-mouse-probe"
+          "$RUNNER_TEMP/gfn-mouse-probe" --help
       - name: Build and package tested viewer
         run: python .github/scripts/package_viewer.py
       - name: Upload verified viewer artifacts

@@ -145,6 +145,27 @@ the C++ implementation.
 
 ## Build
 
+### Experimental macOS mouse input probe
+
+The standalone probe works without a host connection. Build and inspect it with:
+
+```sh
+swiftc -O scripts/gfn_mouse_probe.swift -o /tmp/gfn-mouse-probe
+/tmp/gfn-mouse-probe --check
+/tmp/gfn-mouse-probe --help
+```
+
+Run these commands from the repository root. To test, enter a CS2 practice map,
+close the game menus, then run `/tmp/gfn-mouse-probe --run --dx 40 --delay 5`
+and switch back to GeForce NOW during the countdown. Use `--dx -40` for the
+opposite direction or `--dx 0 --dy 40` for vertical movement. Event posting needs
+macOS Accessibility permission. The probe stops if the foreground process changes.
+Confirm movement by observing the game camera. A successful event submission
+only confirms that the tool called the event posting API. Gameplay acceptance,
+movement calibration and target tracking still require runtime verification.
+
+### Viewer build
+
 ```sh
 ./build.sh
 # or
