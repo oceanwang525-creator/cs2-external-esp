@@ -38,6 +38,13 @@ double ov_top_inset(void);
 uint32_t ov_geforce_window_id(void);
 int ov_geforce_frontmost(void);
 int ov_controls_enable(int enabled);
+int ov_lock_enabled(void);
+double ov_lock_sensitivity(void);
+double ov_lock_fov(void);
+void ov_lock_disable(void);
+int ov_lock_held(void);
+int ov_lock_stop_held(void);
+int ov_lock_window_focused(uint32_t windowID);
 unsigned int ov_controls_flags(void);
 int ov_controls_overlay_hidden(void);
 int ov_controls_delay_ms(void);
@@ -286,7 +293,9 @@ func largestWindow() int {
 }
 
 func runUI(ctx context.Context, o options) (*Relay, error) {
-	controlsHint = "⌘P = 显示控制台"
+	lock := newTargetLock()
+	defer lock.close()
+	controlsHint = "⌘P = 显示控制台    F12 = 停止锁定"
 	C.ov_init()
 	C.ov_launcher_create(cstr(o.server), cstr(o.room), cstr(o.key))
 
@@ -368,6 +377,13 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		}
 
 		C.ov_pump()
+		if C.ov_lock_stop_held() != 0 {
+			C.ov_lock_disable()
+		}
+		if !started {
+			C.ov_lock_disable()
+			lock.reset()
+		}
 
 		if C.ov_launcher_take_connect() == 1 {
 			server := launcherGet(0)
@@ -561,6 +577,12 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 				sc.draw(canvas)
 				canvas.Present()
 			}
+
+			cfg := targetLockSettings{Enabled: C.ov_lock_enabled() != 0,
+				Sensitivity: float64(C.ov_lock_sensitivity()), FOV: float64(C.ov_lock_fov())}
+			focused := C.ov_controls_overlay_hidden() == 0 && canvas.missingSince.IsZero() &&
+				C.ov_lock_window_focused(C.uint32_t(canvas.windowID)) != 0
+			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, cfg, focused, C.ov_lock_held() != 0, time.Now())
 
 			if time.Since(lastLog) > 2*time.Second {
 				lastLog = time.Now()

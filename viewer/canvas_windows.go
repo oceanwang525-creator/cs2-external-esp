@@ -45,6 +45,7 @@ var (
 	pSetWindowPos                  = user32.NewProc("SetWindowPos")
 	pShowWindow                    = user32.NewProc("ShowWindow")
 	pGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
+	pGetAsyncKeyState              = user32.NewProc("GetAsyncKeyState")
 	pRegisterHotKey                = user32.NewProc("RegisterHotKey")
 	pUnregisterHotKey              = user32.NewProc("UnregisterHotKey")
 	pSetProcessDPIAware            = user32.NewProc("SetProcessDPIAware")
@@ -729,6 +730,8 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	} else {
 		pSetProcessDPIAware.Call()
 	}
+	lock := newTargetLock()
+	defer lock.close()
 	cw, err := newConnectWindow(o)
 	if err != nil {
 		return nil, err
@@ -826,6 +829,12 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 			break
 		}
 		cw.Pump()
+		stop, _, _ := pGetAsyncKeyState.Call(0x7b) // F12
+		if stop&0x8000 != 0 || !started {
+			pSendMessageW.Call(controls.lockCheck, bmSetCheck, 0, 0)
+			lock.reset()
+		}
+
 		controls.FlushSettings(false)
 		if cw.TakeConnect() {
 			server, room, key := cw.Values()
@@ -924,6 +933,12 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 				sc.draw(overlay)
 				overlay.Present()
 			}
+			front, _, _ := pGetForegroundWindow.Call()
+			held, _, _ := pGetAsyncKeyState.Call(0x02) // right mouse
+			focused := !controls.overlayHidden && !controls.visible && overlay.ready &&
+				overlay.bind != 0 && front == overlay.bind && windowIsDisplayable(overlay.bind)
+			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, controls.TargetLockSettings(), focused, held&0x8000 != 0, time.Now())
+
 			if time.Since(lastLog) > 2*time.Second {
 				lastLog = time.Now()
 				snap := relay.Snapshot()

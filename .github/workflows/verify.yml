@@ -61,6 +61,14 @@ jobs:
           set -euo pipefail
           OUTPUT_DIR="$RUNNER_TEMP/macos-vhid-mouse" ./macos-vhid-mouse/build.sh
           "$RUNNER_TEMP/macos-vhid-mouse/CS2 Virtual HID Mouse Lab.app/Contents/MacOS/cs2-vhid-mouse-lab" --check-status
+      - name: Build and self-test Windows SendInput mouse probe
+        if: runner.os == 'Windows'
+        working-directory: viewer
+        run: |
+          set -euo pipefail
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/cs2-win-mouse-probe.exe" ./cmd/win-mouse-probe
+          "$RUNNER_TEMP/cs2-win-mouse-probe.exe" --self-test
+          "$RUNNER_TEMP/cs2-win-mouse-probe.exe" --check
       - name: Build and package tested viewer
         run: python .github/scripts/package_viewer.py
       - name: Upload verified viewer artifacts

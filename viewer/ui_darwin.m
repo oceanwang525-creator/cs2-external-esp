@@ -28,6 +28,9 @@ static char gViewKey[256];
 static void ov_view_selection_changed(void);
 static NSTextField *makeLabel(NSRect frame, NSString *text);
 static NSButton *gDisplayChecks[5];
+static NSButton *gTargetLock = nil;
+static NSTextField *gLockSensitivity = nil;
+static NSTextField *gLockFOV = nil;
 static NSButton *gOverlayToggleButton = nil;
 static NSButton *gOverlayHotkeyButton = nil;
 static NSTextField *gOverlayHotkeyStatus = nil;
@@ -451,13 +454,26 @@ static void ov_console_create(void) {
   gConsole.collectionBehavior = ov_floating_collection_behavior();
   NSArray<NSString *> *titles = @[@"人物方框", @"血条", @"骨骼", @"人物名称与状态", @"队友"];
   for (NSUInteger i = 0; i < titles.count; ++i) {
-    NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20, 692 - i * 34, 400, 26)];
+    NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20 + (i % 2) * 210, 692 - (i / 2) * 34, 200, 26)];
     [check setButtonType:NSButtonTypeSwitch];
     check.title = titles[i];
     check.state = NSControlStateValueOn;
     [gConsole.contentView addSubview:check];
     gDisplayChecks[i] = check;
   }
+  gTargetLock = [[OvButton alloc] initWithFrame:NSMakeRect(20, 590, 400, 26)];
+  [gTargetLock setButtonType:NSButtonTypeSwitch];
+  gTargetLock.title = @"目标锁定（按住右键，F12 停止）";
+  gTargetLock.state = NSControlStateValueOff;
+  [gConsole.contentView addSubview:gTargetLock];
+  [gConsole.contentView addSubview:makeLabel(NSMakeRect(20, 556, 95, 24), @"游戏灵敏度")];
+  gLockSensitivity = makeField(NSMakeRect(116, 556, 65, 24), @"2.5");
+  [gLockSensitivity setAccessibilityLabel:@"游戏灵敏度"];
+  [gConsole.contentView addSubview:gLockSensitivity];
+  [gConsole.contentView addSubview:makeLabel(NSMakeRect(220, 556, 115, 24), @"锁定半径(°)")];
+  gLockFOV = makeField(NSMakeRect(345, 556, 65, 24), @"5");
+  [gLockFOV setAccessibilityLabel:@"锁定半径"];
+  [gConsole.contentView addSubview:gLockFOV];
   [gConsole.contentView addSubview:makeLabel(NSMakeRect(20, 522, 400, 24), @"骨骼世界视角")];
   NSScrollView *playersScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 414, 400, 100)];
   playersScroll.hasVerticalScroller = YES;
@@ -1435,4 +1451,32 @@ void ov_overlay_present(void) {
   gOverlayView.layer.contentsScale = gScale;
   [CATransaction flush];
   CGImageRelease(image);
+}
+
+int ov_lock_enabled(void) { return gTargetLock.state == NSControlStateValueOn; }
+static double ov_lock_number(NSTextField *field) {
+  NSScanner *scanner = [NSScanner scannerWithString:field.stringValue ?: @""];
+  scanner.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  double value = 0;
+  return [scanner scanDouble:&value] && scanner.isAtEnd ? value : 0;
+}
+double ov_lock_sensitivity(void) { return ov_lock_number(gLockSensitivity); }
+double ov_lock_fov(void) { return ov_lock_number(gLockFOV); }
+void ov_lock_disable(void) { gTargetLock.state = NSControlStateValueOff; }
+int ov_lock_held(void) { return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonRight); }
+int ov_lock_stop_held(void) { return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kVK_F12); }
+
+int ov_lock_window_focused(uint32_t windowID) {
+  if (!windowID || gConsole.isVisible || gLauncher.isVisible) return 0;
+  pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+  if (!list) return 0;
+  BOOL found = NO;
+  for (NSDictionary *info in (__bridge NSArray *)list) {
+    if ([info[(id)kCGWindowLayer] integerValue] != 0 || [info[(id)kCGWindowOwnerPID] intValue] != front) continue;
+    found = [info[(id)kCGWindowNumber] unsignedIntValue] == windowID;
+    break;
+  }
+  CFRelease(list);
+  return found ? 1 : 0;
 }

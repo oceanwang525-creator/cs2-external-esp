@@ -26,6 +26,7 @@ const (
 	idToggleOverlay = 232
 	idApplyHotkey   = 233
 	idDisplayDelay  = 234
+	idTargetLock    = 235
 	wmHScroll       = 0x0114
 	tbmGetPos       = 0x0400
 	tbmSetPos       = 0x0405
@@ -41,29 +42,30 @@ var (
 )
 
 type controlsWindow struct {
-	hwnd, viewList, viewStatus uintptr
-	displayChecks              [5]uintptr
-	opacitySliders             [2]uintptr
-	opacityLabels              [2]uintptr
-	colorFields                [5]uintptr
-	status                     uintptr
-	visible                    bool
-	returnWindow               uintptr
-	appearance                 viewerAppearance
-	viewKey                    string
-	viewKeys, viewTitles       []string
-	playerSignature            string
-	appearanceDirty            bool
-	appearanceChanged          time.Time
-	syncSettings               displaySyncSettings
-	syncSlider, syncLabel      uintptr
-	syncDirty                  bool
-	desktop                    *virtualDesktopManager
-	overlayToggleButton        uintptr
-	overlayHidden              bool
-	hotkeyField                uintptr
-	hotkey                     overlayHotkeySetting
-	hotkeyID                   uintptr
+	hwnd, viewList, viewStatus          uintptr
+	displayChecks                       [5]uintptr
+	lockCheck, lockSensitivity, lockFOV uintptr
+	opacitySliders                      [2]uintptr
+	opacityLabels                       [2]uintptr
+	colorFields                         [5]uintptr
+	status                              uintptr
+	visible                             bool
+	returnWindow                        uintptr
+	appearance                          viewerAppearance
+	viewKey                             string
+	viewKeys, viewTitles                []string
+	playerSignature                     string
+	appearanceDirty                     bool
+	appearanceChanged                   time.Time
+	syncSettings                        displaySyncSettings
+	syncSlider, syncLabel               uintptr
+	syncDirty                           bool
+	desktop                             *virtualDesktopManager
+	overlayToggleButton                 uintptr
+	overlayHidden                       bool
+	hotkeyField                         uintptr
+	hotkey                              overlayHotkeySetting
+	hotkeyID                            uintptr
 }
 
 func appearancePath() string {
@@ -170,10 +172,15 @@ func newControlsWindow() (*controlsWindow, error) {
 	gControls = c
 	for i, title := range []string{"人物方框", "血条", "骨骼", "人物名称与状态", "队友"} {
 		handle := createNativeControl(hwnd, "BUTTON", title, idDisplayFirst+i, bsAutoCheckBox|wsTabStop,
-			20, int32(16+i*30), 440, 26)
+			int32(20+(i%2)*230), int32(16+(i/2)*30), 220, 26)
 		pSendMessageW.Call(handle, bmSetCheck, 1, 0)
 		c.displayChecks[i] = handle
 	}
+	c.lockCheck = createNativeControl(hwnd, "BUTTON", "目标锁定（按住右键，F12 停止）", idTargetLock, bsAutoCheckBox|wsTabStop, 20, 106, 440, 26)
+	createNativeControl(hwnd, "STATIC", "游戏灵敏度", 0, 0, 20, 141, 95, 24)
+	c.lockSensitivity = createNativeControl(hwnd, "EDIT", "2.5", 0, wsBorder|wsTabStop|esAutoHScroll, 116, 137, 70, 26)
+	createNativeControl(hwnd, "STATIC", "锁定半径(°)", 0, 0, 240, 141, 115, 24)
+	c.lockFOV = createNativeControl(hwnd, "EDIT", "5", 0, wsBorder|wsTabStop|esAutoHScroll, 360, 137, 70, 26)
 	createNativeControl(hwnd, "STATIC", "骨骼世界视角", 0, 0, 20, 178, 440, 24)
 	c.viewList = createNativeControl(hwnd, "LISTBOX", "", idViewList, wsBorder|wsVScroll|wsTabStop|lbsNotify, 20, 206, 440, 110)
 	c.viewStatus = createNativeControl(hwnd, "STATIC", "当前视角  主机当前视角", 0, 0, 20, 324, 440, 28)
@@ -387,4 +394,11 @@ func (c *controlsWindow) ToggleOverlay() {
 		title = "显示映射"
 	}
 	setNativeText(c.overlayToggleButton, title)
+}
+
+func (c *controlsWindow) TargetLockSettings() targetLockSettings {
+	enabled, _, _ := pSendMessageW.Call(c.lockCheck, bmGetCheck, 0, 0)
+	sensitivity, _ := strconv.ParseFloat(strings.TrimSpace(readWindowText(c.lockSensitivity)), 64)
+	fov, _ := strconv.ParseFloat(strings.TrimSpace(readWindowText(c.lockFOV)), 64)
+	return targetLockSettings{Enabled: enabled == 1, Sensitivity: sensitivity, FOV: fov}
 }

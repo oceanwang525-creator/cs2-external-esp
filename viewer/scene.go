@@ -76,6 +76,7 @@ type scene struct {
 	display       displaySettings
 	palette       playerPalette
 	viewKey       string
+	lockStatus    string
 	delayMS       int
 }
 
@@ -210,6 +211,9 @@ func (s *scene) draw(c canvas) {
 	c.Text(16, 16, hud, color.RGBA{200, 205, 215, 255})
 
 	c.Text(16, h-24, controlsHint, colorDim)
+	if s.lockStatus != "" {
+		c.Text(16, h-44, s.lockStatus, colorBomb)
+	}
 
 	if !snap.Status.Connected || !snap.Status.HostOnline || snap.Status.Message != "" || time.Since(snap.FrameAt) > 3*time.Second {
 		c.Text(16, 34, StatusText(snap, len(f.Players)), colorBomb)

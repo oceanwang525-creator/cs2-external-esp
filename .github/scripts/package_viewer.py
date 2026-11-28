@@ -34,16 +34,25 @@ if system == "Windows":
     executable = OUTPUT / f"{name}.exe"
     run(["go", "build", "-trimpath", "-ldflags", "-s -w -H=windowsgui", "-o", str(executable), "."],
         GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
+    probe = OUTPUT / f"CS2-Windows-Mouse-Probe-x64-{VERSION}.exe"
+    run(["go", "build", "-trimpath", "-ldflags", "-s -w", "-o", str(probe), "./cmd/win-mouse-probe"],
+        GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
+    run([str(probe), "--self-test"])
+    run([str(probe), "--check"])
     package = OUTPUT / f"{name}.zip"
     with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(executable, f"{name}/{executable.name}")
         archive.write(ROOT / "LICENSE", f"{name}/LICENSE.txt")
         archive.write(ROOT / "viewer/README.md", f"{name}/README.md")
+        archive.write(probe, f"{name}/{probe.name}")
+        archive.write(ROOT / "docs/windows-mouse-input-and-vhf.md", f"{name}/mouse-input.md")
     with zipfile.ZipFile(package) as archive:
         if archive.testzip() is not None:
             raise ValueError("Viewer ZIP verification failed")
 elif system == "Darwin":
     staging = ROOT / "build" / "dmg-staging"
+    if staging.exists():
+        shutil.rmtree(staging)
     contents = staging / "CS2 Remote Viewer.app" / "Contents"
     (contents / "MacOS").mkdir(parents=True, exist_ok=True)
     (contents / "Resources").mkdir(parents=True, exist_ok=True)
@@ -66,6 +75,10 @@ elif system == "Darwin":
     shutil.copy2(ROOT / "viewer/assets/AppIcon.icns", contents / "Resources/AppIcon.icns")
     shutil.copy2(ROOT / "LICENSE", staging / "LICENSE.txt")
     shutil.copy2(ROOT / "viewer/README.md", staging / "README.md")
+    lab = Path(os.environ["RUNNER_TEMP"]) / "macos-vhid-mouse/CS2 Virtual HID Mouse Lab.app"
+    run(["codesign", "--verify", "--deep", "--strict", str(lab)])
+    shutil.copytree(lab, staging / lab.name, symlinks=True)
+    shutil.copy2(ROOT / "macos-vhid-mouse/README.md", staging / "Virtual-HID-Lab-README.md")
     applications = staging / "Applications"
     if not applications.exists():
         applications.symlink_to("/Applications", target_is_directory=True)
@@ -81,7 +94,7 @@ else:
 commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 files = [package]
 if system == "Windows":
-    files.append(executable)
+    files.extend([executable, probe])
 checksums = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 report = {
     "version": VERSION,
@@ -89,7 +102,13 @@ report = {
     "platform": system,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
     "tests": "Viewer tests and go vet passed before this packaging step",
-    "remaining_validation": ["GeForce NOW gameplay alignment, fullscreen and multi-monitor runtime"],
+    "remaining_validation": [
+        "Physical Windows/macOS desktop mouse movement and hold-key behavior",
+        "Live host-to-viewer target lock and sensitivity calibration",
+        "GeForce NOW mouse acceptance, gameplay alignment, fullscreen and multi-monitor runtime",
+        "CoreHID device registration requires an Apple-approved virtual-device entitlement and provisioning profile",
+    ],
+    "mouse_backend": "CGEvent" if system == "Darwin" else "SendInput",
     "signing": "ad-hoc, not notarized" if system == "Darwin" else "unsigned",
     "sha256": checksums,
 }
