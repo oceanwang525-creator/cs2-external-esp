@@ -11,7 +11,7 @@ can follow the native GeForce NOW client or a manually selected window.
 The host is the C++ application (`cs2-external-esp.exe`, Host tab). This binary
 is the viewer.
 
-## Run (Windows, GeForce NOW viewer 0.6.3)
+## Run (Windows, GeForce NOW viewer 0.6.5)
 
 Build for Windows 10/11 x64 with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0`.
 The native GeForce NOW application is the automatic overlay target.
@@ -180,5 +180,8 @@ main.go            flags, player selection, summary
 - The Windows overlay draws into a 32-bit DIB and presents it with
   `UpdateLayeredWindow`. GDI text is drawn on black, then its alpha is derived
   from brightness, so glyphs composite correctly over the game.
+- The Windows overlay redraws and presents only when a snapshot, target or
+  display setting changes, and it uses about 30 FPS to avoid stalling the PC
+  when many players are visible.
 - Everything received from the relay is treated as hostile: sizes, counts,
   bone masks and floats are validated before use.

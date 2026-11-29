@@ -229,7 +229,8 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 	maxX, maxY := float32(-math.MaxFloat32), float32(-math.MaxFloat32)
 	any := false
 
-	projected := make(map[int]Vec2, 24)
+	var projected [32]Vec2
+	var projectedValid [32]bool
 
 	for i := 0; i < 32; i++ {
 		if p.BoneMask&(1<<uint(i)) == 0 {
@@ -244,6 +245,7 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 			continue
 		}
 		projected[i] = sp
+		projectedValid[i] = true
 		any = true
 		if sp.X < minX {
 			minX = sp.X
@@ -285,11 +287,10 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 		// skeleton
 		skeletonColor := color.RGBA{boxColor.R, boxColor.G, boxColor.B, 160}
 		for _, conn := range skeletonConnections {
-			a, okA := projected[conn[0]]
-			b, okB := projected[conn[1]]
-			if !okA || !okB {
+			if !projectedValid[conn[0]] || !projectedValid[conn[1]] {
 				continue
 			}
+			a, b := projected[conn[0]], projected[conn[1]]
 			c.Line(a.X, a.Y, b.X, b.Y, skeletonColor)
 		}
 

@@ -192,6 +192,9 @@ type overlayCanvas struct {
 	dirtyMaxX, dirtyMaxY int32
 
 	target          rect
+	lastTarget      rect
+	lastInsertAfter uintptr
+	lastPresent     time.Time
 	forced          *rect
 	bind            uintptr
 	followGeForce   bool
@@ -383,8 +386,10 @@ func (c *overlayCanvas) ensureSurface(w, h int32) bool {
 	return true
 }
 
-func (c *overlayCanvas) Begin() (float32, float32) {
-	c.ready = true
+// updateTarget recomputes the overlay rectangle without touching the bitmap.
+// The render loop can use it to skip an entire redraw when neither the relay
+// frame nor the overlay target changed.
+func (c *overlayCanvas) updateTarget() {
 	if c.followGeForce {
 		if time.Since(c.lastWindowCheck) >= 250*time.Millisecond {
 			c.bind = findGeForceWindow()
@@ -408,6 +413,11 @@ func (c *overlayCanvas) Begin() (float32, float32) {
 	} else {
 		c.target = c.gameRect()
 	}
+}
+
+func (c *overlayCanvas) Begin() (float32, float32) {
+	c.ready = true
+	c.updateTarget()
 	if c.ready {
 		c.ready = c.ensureSurface(c.target.right-c.target.left, c.target.bottom-c.target.top)
 	}
@@ -573,6 +583,13 @@ func (c *overlayCanvas) Present() {
 	if !c.ready {
 		return
 	}
+	// A 4K DIB is 33 MB. Presenting it 60 times per second can make the whole
+	// system stutter while many players are drawn. Keep a 25 ms floor; the
+	// snapshot loop also sleeps for 33 ms, so layered-window uploads stay at
+	// about 30 FPS without dropping a target move.
+	if time.Since(c.lastPresent) < 25*time.Millisecond {
+		return
+	}
 	pGdiFlush.Call()
 	c.fixAlpha()
 
@@ -580,8 +597,11 @@ func (c *overlayCanvas) Present() {
 	if gControls != nil && gControls.visible {
 		insertAfter = gControls.hwnd
 	}
-	pSetWindowPos.Call(c.hwnd, insertAfter,
-		uintptr(c.target.left), uintptr(c.target.top), uintptr(c.width), uintptr(c.height), swpNoActivate)
+	if c.target != c.lastTarget || insertAfter != c.lastInsertAfter {
+		pSetWindowPos.Call(c.hwnd, insertAfter,
+			uintptr(c.target.left), uintptr(c.target.top), uintptr(c.width), uintptr(c.height), swpNoActivate)
+		c.lastTarget, c.lastInsertAfter = c.target, insertAfter
+	}
 
 	dst := point{c.target.left, c.target.top}
 	src := point{0, 0}
@@ -609,6 +629,7 @@ func (c *overlayCanvas) Present() {
 	}
 	c.presentFailed = false
 	c.Show()
+	c.lastPresent = time.Now()
 }
 
 // fixAlpha gives GDI-drawn pixels (text) an alpha derived from their
@@ -821,6 +842,7 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	}
 	start, lastLog, lastStatus := time.Now(), time.Now(), time.Time{}
 	lastRoster := time.Time{}
+	var lastRender renderKey
 	for ctx.Err() == nil && !overlayQuit.Load() {
 		if o.seconds > 0 && time.Since(start) > time.Duration(o.seconds)*time.Second {
 			break
@@ -904,6 +926,23 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 			}
 		}
 		if started && overlay != nil && sc != nil {
+			overlay.updateTarget()
+			snap := relay.Snapshot()
+			key := renderKey{
+				frames:        snap.Frames,
+				gaps:          snap.Gaps,
+				target:        overlay.target,
+				opacity:       overlay.opacity,
+				hidden:        controls.overlayHidden,
+				display:       sc.display,
+				palette:       sc.palette,
+				viewKey:       sc.viewKey,
+				delayMS:       sc.delayMS,
+				statusMessage: snap.Status.Message,
+				connected:     snap.Status.Connected,
+				hostOnline:    snap.Status.HostOnline,
+				stale:         time.Since(snap.FrameAt) > 3*time.Second,
+			}
 			if consumeNextPlayer() {
 				if frame := relay.Snapshot().Frame; frame != nil {
 					_, current, _ := sc.cameraForFrame(frame, 16.0/9)
@@ -912,17 +951,20 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 					}
 				}
 			}
-			sc.viewKey = controls.viewKey
-			sc.delayMS = controls.syncSettings.DelayMS
-			sc.display = controls.Display()
-			sc.palette = controls.appearance.palette()
+			sc.viewKey, sc.delayMS = controls.viewKey, controls.syncSettings.DelayMS
+			sc.display, sc.palette = controls.Display(), controls.appearance.palette()
 			overlay.opacity = uint8(controls.appearance.OverlayOpacity * 255 / 100)
-			if controls.overlayHidden {
-				overlay.ready = false
-				overlay.Hide()
-			} else {
-				sc.draw(overlay)
-				overlay.Present()
+			key.opacity, key.hidden = overlay.opacity, controls.overlayHidden
+			key.display, key.palette, key.viewKey, key.delayMS = sc.display, sc.palette, sc.viewKey, sc.delayMS
+			if key != lastRender {
+				lastRender = key
+				if controls.overlayHidden {
+					overlay.ready = false
+					overlay.Hide()
+				} else {
+					sc.draw(overlay)
+					overlay.Present()
+				}
 			}
 			if time.Since(lastLog) > 2*time.Second {
 				lastLog = time.Now()
@@ -933,9 +975,33 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 		} else {
 			consumeNextPlayer()
 		}
-		time.Sleep(16 * time.Millisecond)
+		if started {
+			// The overlay is updated from snapshots. 30 FPS is visually
+			// sufficient and avoids a full-screen layered-window upload at
+			// 60 FPS, which can otherwise lag the whole PC when players
+			// become visible.
+			time.Sleep(33 * time.Millisecond)
+		} else {
+			time.Sleep(16 * time.Millisecond)
+		}
 	}
 	return relay, nil
+}
+
+type renderKey struct {
+	frames        uint64
+	gaps          uint64
+	target        rect
+	opacity       uint8
+	hidden        bool
+	display       displaySettings
+	palette       playerPalette
+	viewKey       string
+	delayMS       int
+	statusMessage string
+	connected     bool
+	hostOnline    bool
+	stale         bool
 }
 
 func parseRect(s string) (rect, error) {
