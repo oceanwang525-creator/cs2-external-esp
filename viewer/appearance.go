@@ -12,6 +12,7 @@ type viewerAppearance struct {
 	OverlayOpacity int      `json:"overlay_opacity"`
 	PanelOpacity   int      `json:"panel_opacity"`
 	Colors         []string `json:"colors"`
+	Display        *displaySettings `json:"display,omitempty"`
 }
 
 func defaultViewerAppearance() viewerAppearance {
@@ -62,4 +63,11 @@ func (a viewerAppearance) palette() playerPalette {
 		colors[i], _ = parseRGB(a.Colors[i])
 	}
 	return playerPalette{T: colors[0], CT: colors[1], Health: colors[2], HealthLow: colors[3], Name: colors[4]}
+}
+
+func (a viewerAppearance) displayOrDefault() displaySettings {
+	if a.Display != nil {
+		return *a.Display
+	}
+	return defaultDisplaySettings()
 }

@@ -171,7 +171,21 @@ func newControlsWindow() (*controlsWindow, error) {
 	for i, title := range []string{"人物方框", "血条", "骨骼", "人物名称与状态", "队友"} {
 		handle := createNativeControl(hwnd, "BUTTON", title, idDisplayFirst+i, bsAutoCheckBox|wsTabStop,
 			20, int32(16+i*30), 440, 26)
-		pSendMessageW.Call(handle, bmSetCheck, 1, 0)
+		display := c.appearance.displayOrDefault()
+		checked := uintptr(0)
+		switch i {
+		case 0:
+			if display.Boxes { checked = 1 }
+		case 1:
+			if display.Health { checked = 1 }
+		case 2:
+			if display.Skeleton { checked = 1 }
+		case 3:
+			if display.Names { checked = 1 }
+		case 4:
+			if display.Teammates { checked = 1 }
+		}
+		pSendMessageW.Call(handle, bmSetCheck, checked, 0)
 		c.displayChecks[i] = handle
 	}
 	createNativeControl(hwnd, "STATIC", "骨骼世界视角", 0, 0, 20, 178, 440, 24)
@@ -248,6 +262,8 @@ func (c *controlsWindow) FlushSettings(force bool) {
 	}
 	if c.appearanceDirty {
 		c.appearanceDirty = false
+			display := c.Display()
+			c.appearance.Display = &display
 		if err := saveJSONFile(appearancePath(), c.appearance); err != nil {
 			setNativeText(c.status, "外观已应用，保存失败。"+err.Error())
 			return

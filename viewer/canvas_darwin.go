@@ -39,6 +39,7 @@ uint32_t ov_geforce_window_id(void);
 int ov_geforce_frontmost(void);
 int ov_controls_enable(int enabled);
 unsigned int ov_controls_flags(void);
+uint32_t ov_ammo_hash(void);
 int ov_controls_overlay_hidden(void);
 int ov_controls_delay_ms(void);
 uint32_t ov_controls_color(int index);
@@ -97,6 +98,39 @@ type overlayCanvas struct {
 	rectW        float64
 	rectH        float64
 	missingSince time.Time
+}
+
+// Ammo-change detection: hashes the GeForce window's ammo counter region.
+// When the hash changes between polls, the player is firing, so we hide all
+// drawing. After a stable period, drawing resumes.
+var (
+	lastAmmoHash    uint32
+	lastAmmoChange  time.Time
+	ammoShooting    bool
+	lastAmmoPoll    time.Time
+	ammoStableReset = 500 * time.Millisecond
+	ammoPollEvery   = 80 * time.Millisecond
+)
+
+func ammoIsShooting() bool {
+	now := time.Now()
+	if now.Sub(lastAmmoPoll) < ammoPollEvery {
+		return ammoShooting
+	}
+	lastAmmoPoll = now
+
+	h := uint32(C.ov_ammo_hash())
+	if h == 0 {
+		return ammoShooting // capture failed, keep previous state
+	}
+	if h != lastAmmoHash {
+		lastAmmoHash = h
+		lastAmmoChange = now
+		ammoShooting = true
+	} else if ammoShooting && now.Sub(lastAmmoChange) >= ammoStableReset {
+		ammoShooting = false
+	}
+	return ammoShooting
 }
 
 func (c *overlayCanvas) attach(windowID uint32, relay *Relay) {
@@ -558,6 +592,9 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 				C.ov_overlay_hide()
 				canvas.shown = false
 			} else {
+				if ammoIsShooting() {
+					sc.display = displaySettings{}
+				}
 				sc.draw(canvas)
 				canvas.Present()
 			}

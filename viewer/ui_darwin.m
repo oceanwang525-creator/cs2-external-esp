@@ -16,6 +16,7 @@
 
 #include <string.h>
 #include <unistd.h>
+#include <dlfcn.h>
 
 // ---------------------------------------------------------------- state
 
@@ -53,8 +54,10 @@ static const uint32_t gDefaultPlayerColors[5] = {0xeb9632, 0x50a0ff, 0x50dc78, 0
 static NSString *const kOverlayOpacity = @"AppearanceOverlayOpacity";
 static NSString *const kConsoleOpacity = @"AppearanceConsoleOpacity";
 static NSString *const kPlayerColors = @"AppearancePlayerColors";
+static NSString *const kDisplayCheckFlags = @"DisplayCheckFlags";
 static void ov_apply_appearance(void);
 uint32_t ov_controls_color(int index);
+unsigned int ov_controls_flags(void);
 static EventHotKeyRef gConsoleHotKey = NULL;
 static EventHandlerRef gConsoleHandler = NULL;
 static BOOL gConsoleToggle = NO;
@@ -217,6 +220,7 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
 - (void)toggleConsole:(id)sender;
 - (void)appearanceChanged:(id)sender;
 - (void)displayDelayChanged:(id)sender;
+- (void)displayCheckChanged:(id)sender;
 - (void)resetAppearance:(id)sender;
 - (void)toggleOverlay:(id)sender;
 - (void)recordOverlayHotkey:(id)sender;
@@ -264,6 +268,11 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
   gDisplayDelay.integerValue = delay;
   gDisplayDelayLabel.stringValue = [NSString stringWithFormat:@"%ld ms", (long)delay];
   [NSUserDefaults.standardUserDefaults setInteger:delay forKey:kDisplayDelay];
+}
+
+- (void)displayCheckChanged:(id)sender {
+  unsigned int flags = ov_controls_flags();
+  [NSUserDefaults.standardUserDefaults setInteger:(NSInteger)flags forKey:kDisplayCheckFlags];
 }
 
 - (void)resetAppearance:(id)sender {
@@ -450,11 +459,15 @@ static void ov_console_create(void) {
   gConsole.level = NSFloatingWindowLevel + 1;
   gConsole.collectionBehavior = ov_floating_collection_behavior();
   NSArray<NSString *> *titles = @[@"人物方框", @"血条", @"骨骼", @"人物名称与状态", @"队友"];
+  NSUInteger savedFlags = (NSUInteger)[NSUserDefaults.standardUserDefaults
+      integerForKey:kDisplayCheckFlags];
   for (NSUInteger i = 0; i < titles.count; ++i) {
     NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20, 692 - i * 34, 400, 26)];
     [check setButtonType:NSButtonTypeSwitch];
     check.title = titles[i];
-    check.state = NSControlStateValueOn;
+    check.state = (savedFlags & (1u << i)) ? NSControlStateValueOn : NSControlStateValueOff;
+    check.target = gController;
+    check.action = @selector(displayCheckChanged:);
     [gConsole.contentView addSubview:check];
     gDisplayChecks[i] = check;
   }
@@ -645,6 +658,84 @@ unsigned int ov_controls_flags(void) {
   for (unsigned int i = 0; i < 5; ++i)
     if (!gConsole || gDisplayChecks[i].state == NSControlStateValueOn) flags |= 1u << i;
   return flags;
+}
+
+// Forward declarations for functions defined later in this file.
+uint32_t ov_geforce_window_id(void);
+int ov_window_bounds_by_id(uint32_t wid, double *x, double *y, double *w, double *h);
+
+// ov_ammo_hash captures the ammo counter region (bottom-right of the GeForce
+// Now stream window) and returns a quantized pixel hash. Returns 0 if capture
+// fails. The Go side compares consecutive hashes to detect firing.
+uint32_t ov_ammo_hash(void) {
+  @autoreleasepool {
+    // CGDisplayCreateImageForRect is marked obsoleted in macOS 15 SDK headers
+    // but still works at runtime. Look up the symbol via dlsym to bypass the
+    // compile-time availability check.
+    static CGImageRef (*captureRect)(uint32_t, CGRect) = NULL;
+    static BOOL lookupDone = NO;
+    if (!lookupDone) {
+      lookupDone = YES;
+      captureRect = (CGImageRef (*)(uint32_t, CGRect))
+          dlsym(RTLD_DEFAULT, "CGDisplayCreateImageForRect");
+    }
+    if (!captureRect) return 0;
+
+    uint32_t wid = ov_geforce_window_id();
+    if (!wid) return 0;
+
+    double wx, wy, ww, wh;
+    if (!ov_window_bounds_by_id(wid, &wx, &wy, &ww, &wh)) return 0;
+    if (ww < 200 || wh < 200) return 0;
+
+    // Bottom-right 28% × 16% of the stream window covers the CS2 ammo counter.
+    double ax = wx + ww * 0.70;
+    double ay = wy + wh * 0.82;
+    double aw = ww * 0.28;
+    double ah = wh * 0.16;
+
+    // Find the display containing the ammo region center.
+    CGPoint center = CGPointMake((CGFloat)(ax + aw / 2), (CGFloat)(ay + ah / 2));
+    CGDirectDisplayID displays[4];
+    uint32_t displayCount = 0;
+    CGGetDisplaysWithPoint(center, 4, displays, &displayCount);
+    CGDirectDisplayID did = displayCount > 0 ? displays[0] : CGMainDisplayID();
+
+    CGImageRef region = captureRect(did,
+        CGRectMake((CGFloat)ax, (CGFloat)ay, (CGFloat)aw, (CGFloat)ah));
+    if (!region) return 0;
+
+    size_t rw = CGImageGetWidth(region);
+    size_t rh = CGImageGetHeight(region);
+    if (rw < 4 || rh < 4) { CGImageRelease(region); return 0; }
+
+    size_t bpr = rw * 4;
+    void *data = malloc(bpr * rh);
+    if (!data) { CGImageRelease(region); return 0; }
+    CGContextRef ctx = CGBitmapContextCreate(data, rw, rh, 8, bpr,
+        CGColorSpaceCreateDeviceRGB(),
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    if (!ctx) { free(data); CGImageRelease(region); return 0; }
+
+    CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)rw, (CGFloat)rh), region);
+
+    // Quantize each RGB channel to its top 4 bits, then hash sampled pixels.
+    uint32_t hash = 5381;
+    uint32_t *px = (uint32_t *)data;
+    size_t count = rw * rh;
+    for (size_t i = 0; i < count; i += 4) {
+      uint32_t p = px[i];
+      uint32_t r4 = (p >> 28) & 0xF;
+      uint32_t g4 = (p >> 20) & 0xF;
+      uint32_t b4 = (p >> 12) & 0xF;
+      hash = hash * 33 + ((r4 << 8) | (g4 << 4) | b4);
+    }
+
+    CGContextRelease(ctx);
+    free(data);
+    CGImageRelease(region);
+    return hash;
+  }
 }
 
 int ov_controls_overlay_hidden(void) { return gOverlayHidden ? 1 : 0; }

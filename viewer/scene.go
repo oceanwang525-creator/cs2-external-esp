@@ -77,6 +77,7 @@ type scene struct {
 	palette       playerPalette
 	viewKey       string
 	delayMS       int
+	debugEntry    *DebugBoxEntry
 }
 
 func newScene(relay *Relay, o options) *scene {
@@ -171,6 +172,19 @@ func (s *scene) draw(c canvas) {
 		c.Text(16, 16, "Selected player is unavailable. Choose a viewpoint in controls.", colorBomb)
 		return
 	}
+
+	// Set up debug entry for this frame if logging is enabled.
+	s.debugEntry = nil
+	if DebugLogEnabled() {
+		e := NewBoxEntry(f.Seq, time.Now())
+		e.CameraX = f.Camera.HostEyePos.X
+		e.CameraY = f.Camera.HostEyePos.Y
+		e.CameraZ = f.Camera.HostEyePos.Z
+		e.AngleX = f.Camera.HostEyeAngles.X
+		e.AngleY = f.Camera.HostEyeAngles.Y
+		e.FOV = f.Camera.HostFov
+		s.debugEntry = e
+	}
 	hidden := s.hiddenPlayer(f)
 	reference := host
 	if hidden != nil {
@@ -263,6 +277,22 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 
 	if !any {
 		return
+	}
+
+	// Write debug box data for this player.
+	if s.debugEntry != nil {
+		e := s.debugEntry
+		e.Index = p.Index
+		e.Name = p.Name
+		e.Weapon = WeaponName(p.WeaponID)
+		e.WeaponID = p.WeaponID
+		e.MinX = minX
+		e.MinY = minY
+		e.MaxX = maxX
+		e.MaxY = maxY
+		e.ScreenW = w
+		e.ScreenH = h
+		WriteBoxDebug(e)
 	}
 
 	pad := (maxX - minX) * 0.12
