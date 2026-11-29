@@ -6,17 +6,28 @@ import (
 	"time"
 )
 
-// Settings are session-only. The sensitivity must match the controlled game.
 type targetLockSettings struct {
-	Enabled     bool
-	Sensitivity float64
-	FOV         float64
+	Enabled      bool    `json:"enabled"`
+	Sensitivity  float64 `json:"sensitivity"`
+	FOV          float64 `json:"fov"`
+	Activation   string  `json:"activation"`
+	Bone         string  `json:"bone"`
+	KeepTarget   bool    `json:"keep_target"`
+	SmoothMS     float64 `json:"smooth_ms"`
+	MaxStep      int32   `json:"max_step"`
+	Deadzone     float64 `json:"deadzone"`
+	StaleMS      int     `json:"stale_ms"`
+	Yaw          float64 `json:"yaw"`
+	Pitch        float64 `json:"pitch"`
+	ShowRange    bool    `json:"show_range"`
+	ShowTarget   bool    `json:"show_target"`
+	ShowStatus   bool    `json:"show_status"`
+	RangeColor   string  `json:"range_color"`
+	RangeOpacity int     `json:"range_opacity"`
+	LineWidth    int     `json:"line_width"`
 }
 
-func (s targetLockSettings) valid() bool {
-	return finite(float32(s.Sensitivity)) && s.Sensitivity >= 0.1 && s.Sensitivity <= 10 &&
-		finite(float32(s.FOV)) && s.FOV >= 1 && s.FOV <= 30
-}
+func (s targetLockSettings) valid() bool { return s.validate() == nil }
 
 type targetLock struct {
 	mouse     mouseController
@@ -59,7 +70,7 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 	}
 	ready := cfg.Enabled && cfg.valid() && foreground && held && snap.Status.Connected &&
 		snap.Status.HostOnline && snap.Frame != nil && !snap.FrameAt.IsZero() &&
-		now.Sub(snap.FrameAt) >= 0 && now.Sub(snap.FrameAt) <= 150*time.Millisecond
+		now.Sub(snap.FrameAt) >= 0 && now.Sub(snap.FrameAt) <= time.Duration(cfg.StaleMS)*time.Millisecond
 	if !ready {
 		l.reset()
 		l.lastFrame = snap.Frame
@@ -67,11 +78,11 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 		case !cfg.Enabled:
 			return "Lock OFF"
 		case !cfg.valid():
-			return "Lock: invalid sensitivity / FOV"
+			return "Lock: " + cfg.validate().Error()
 		case !foreground:
 			return "Lock: focus the mapped game window"
 		case !held:
-			return "Lock READY: hold right mouse | F12 stop"
+			return fmt.Sprintf("Lock READY: hold %s | F12 stop", cfg.Activation)
 		default:
 			return "Lock: waiting for fresh host data"
 		}
@@ -112,16 +123,16 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 		if p.Index == owner.Index || !p.Alive() || p.Health == 0 || (p.Team != 2 && p.Team != 3) || p.Team == owner.Team {
 			continue
 		}
-		head, ok := p.Bone(boneHead)
+		point, ok := p.Bone(cfg.boneIndex())
 		if !ok {
 			continue
 		}
-		delta, ok := aimError(owner.EyePos, owner.EyeAngles, head)
-		distance := math.Hypot(float64(delta.X), float64(delta.Y))
+		delta, ok := aimError(owner.EyePos, owner.EyeAngles, point)
+		distance := aimAngularDistance(owner.EyeAngles, delta)
 		if !ok || distance > cfg.FOV {
 			continue
 		}
-		if playerViewKey(p) == l.target {
+		if cfg.KeepTarget && playerViewKey(p) == l.target {
 			target, errorAngles = p, delta
 			break
 		}
@@ -131,7 +142,7 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 	}
 	if target == nil {
 		l.reset()
-		return "Lock: no enemy head inside FOV"
+		return "Lock: no enemy aim point inside FOV"
 	}
 	key := playerViewKey(target)
 	if key != l.target {
@@ -141,22 +152,29 @@ func (l *targetLock) step(snap RelaySnapshot, view string, cfg targetLockSetting
 	}
 	if l.mouse == nil {
 		var err error
-		l.mouse, err = l.openMouse(mouseControlOptions{MaxStepDelta: 24, NoCoalesce: true})
+		l.mouse, err = l.openMouse(mouseControlOptions{MaxStepDelta: 100, NoCoalesce: true})
 		if err != nil {
 			return "Lock: " + err.Error()
 		}
+	}
+	if bestDistance := aimAngularDistance(owner.EyeAngles, errorAngles); bestDistance <= cfg.Deadzone {
+		l.fractionX, l.fractionY = 0, 0
+		l.lastMove = now
+		return fmt.Sprintf("Lock: %s | centered | F12 stop", playerLabelReplacer.Replace(target.Name))
 	}
 	dt := 1.0 / 60
 	if !l.lastMove.IsZero() {
 		dt = now.Sub(l.lastMove).Seconds()
 	}
 	l.lastMove = now
-	// CS2 default m_yaw and m_pitch are 0.022 degrees per sensitivity unit.
 	// Positive mouse X turns right (negative Source yaw), positive Y looks down.
-	gain := min(0.25, max(0, 1-math.Exp(-dt/0.12)))
-	scale := gain / (0.022 * cfg.Sensitivity)
-	x := min(24.0, max(-24.0, -float64(errorAngles.Y)*scale+l.fractionX))
-	y := min(24.0, max(-24.0, float64(errorAngles.X)*scale+l.fractionY))
+	gain := 1.0
+	if cfg.SmoothMS > 0 {
+		gain = min(0.25, max(0, 1-math.Exp(-dt/(cfg.SmoothMS/1000))))
+	}
+	limit := float64(cfg.MaxStep)
+	x := min(limit, max(-limit, -float64(errorAngles.Y)*gain/(cfg.Yaw*cfg.Sensitivity)+l.fractionX))
+	y := min(limit, max(-limit, float64(errorAngles.X)*gain/(cfg.Pitch*cfg.Sensitivity)+l.fractionY))
 	dx, dy := int32(math.Round(x)), int32(math.Round(y))
 	l.fractionX, l.fractionY = x-float64(dx), y-float64(dy)
 	if err := l.mouse.MoveRelative(dx, dy); err != nil {
@@ -175,4 +193,14 @@ func aimError(eye Vec3, angles Vec2, point Vec3) (Vec2, bool) {
 	pitch := -math.Atan2(dz, horizontal)*180/math.Pi - float64(angles.X)
 	yaw := math.Remainder(math.Atan2(dy, dx)*180/math.Pi-float64(angles.Y), 360)
 	return Vec2{X: float32(pitch), Y: float32(yaw)}, true
+}
+
+// Great-circle distance defines a circular cone around the camera forward axis.
+// Its projection matches the range guide at every pitch, FOV and aspect ratio.
+func aimAngularDistance(angles, delta Vec2) float64 {
+	pitch := float64(degToRad(angles.X))
+	targetPitch := float64(degToRad(angles.X + delta.X))
+	yaw := float64(degToRad(delta.Y))
+	dot := math.Sin(pitch)*math.Sin(targetPitch) + math.Cos(pitch)*math.Cos(targetPitch)*math.Cos(yaw)
+	return math.Acos(min(1, max(-1, dot))) * 180 / math.Pi
 }

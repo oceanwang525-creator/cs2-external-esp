@@ -192,6 +192,9 @@ type overlayCanvas struct {
 	dirtyMinX, dirtyMinY int32
 	dirtyMaxX, dirtyMaxY int32
 
+	lastTarget      rect
+	lastInsertAfter uintptr
+	lastPresent     time.Time
 	target          rect
 	forced          *rect
 	bind            uintptr
@@ -384,7 +387,7 @@ func (c *overlayCanvas) ensureSurface(w, h int32) bool {
 	return true
 }
 
-func (c *overlayCanvas) Begin() (float32, float32) {
+func (c *overlayCanvas) updateTarget() {
 	c.ready = true
 	if c.followGeForce {
 		if time.Since(c.lastWindowCheck) >= 250*time.Millisecond {
@@ -409,6 +412,10 @@ func (c *overlayCanvas) Begin() (float32, float32) {
 	} else {
 		c.target = c.gameRect()
 	}
+}
+
+func (c *overlayCanvas) Begin() (float32, float32) {
+	c.updateTarget()
 	if c.ready {
 		c.ready = c.ensureSurface(c.target.right-c.target.left, c.target.bottom-c.target.top)
 	}
@@ -581,8 +588,10 @@ func (c *overlayCanvas) Present() {
 	if gControls != nil && gControls.visible {
 		insertAfter = gControls.hwnd
 	}
-	pSetWindowPos.Call(c.hwnd, insertAfter,
-		uintptr(c.target.left), uintptr(c.target.top), uintptr(c.width), uintptr(c.height), swpNoActivate)
+	if c.target != c.lastTarget || insertAfter != c.lastInsertAfter {
+		pSetWindowPos.Call(c.hwnd, insertAfter, uintptr(c.target.left), uintptr(c.target.top), uintptr(c.width), uintptr(c.height), swpNoActivate)
+		c.lastTarget, c.lastInsertAfter = c.target, insertAfter
+	}
 
 	dst := point{c.target.left, c.target.top}
 	src := point{0, 0}
@@ -610,6 +619,7 @@ func (c *overlayCanvas) Present() {
 	}
 	c.presentFailed = false
 	c.Show()
+	c.lastPresent = time.Now()
 }
 
 // fixAlpha gives GDI-drawn pixels (text) an alpha derived from their
@@ -719,7 +729,7 @@ func findGameWindow() uintptr {
 
 func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	defer func() {
-		if runErr != nil {
+		if runErr != nil && !o.controlsTest {
 			title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer")
 			message, _ := windows.UTF16PtrFromString(runErr.Error())
 			user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
@@ -742,6 +752,9 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 		return nil, err
 	}
 	defer controls.Close()
+	if o.controlsTest {
+		return nil, controls.lockControlsSelfTest()
+	}
 	desktop := newVirtualDesktopManager()
 	defer desktop.Close()
 	cw.desktop, controls.desktop = desktop, desktop
@@ -824,6 +837,8 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	}
 	start, lastLog, lastStatus := time.Now(), time.Now(), time.Time{}
 	lastRoster := time.Time{}
+	var lastRender renderKey
+	haveRender := false
 	for ctx.Err() == nil && !overlayQuit.Load() {
 		if o.seconds > 0 && time.Since(start) > time.Duration(o.seconds)*time.Second {
 			break
@@ -831,7 +846,7 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 		cw.Pump()
 		stop, _, _ := pGetAsyncKeyState.Call(0x7b) // F12
 		if stop&0x8000 != 0 || !started {
-			pSendMessageW.Call(controls.lockCheck, bmSetCheck, 0, 0)
+			controls.SetLockEnabled(false)
 			lock.reset()
 		}
 
@@ -923,21 +938,40 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 			}
 			sc.viewKey = controls.viewKey
 			sc.delayMS = controls.syncSettings.DelayMS
+			sc.lockSettings = controls.TargetLockSettings()
 			sc.display = controls.Display()
 			sc.palette = controls.appearance.palette()
 			overlay.opacity = uint8(controls.appearance.OverlayOpacity * 255 / 100)
-			if controls.overlayHidden {
-				overlay.ready = false
-				overlay.Hide()
-			} else {
-				sc.draw(overlay)
-				overlay.Present()
+			overlay.updateTarget()
+			snap := relay.Snapshot()
+			key := renderKey{frames: snap.Frames, gaps: snap.Gaps, target: overlay.target, ready: overlay.ready,
+				opacity: overlay.opacity, hidden: controls.overlayHidden, display: sc.display, palette: sc.palette,
+				viewKey: sc.viewKey, delayMS: sc.delayMS, statusMessage: snap.Status.Message,
+				connected: snap.Status.Connected, hostOnline: snap.Status.HostOnline, stale: time.Since(snap.FrameAt) > 3*time.Second,
+				lockSettings: sc.lockSettings, lockTarget: sc.lockTarget, lockStatus: sc.lockStatus}
+			// Keep input polling responsive while bounding full-surface uploads to
+			// about 30 FPS. Retain changes until Present actually uploads the frame.
+			if key != lastRender || !haveRender {
+				if controls.overlayHidden {
+					overlay.ready = false
+					overlay.Hide()
+					lastRender, haveRender = key, true
+				} else if time.Since(overlay.lastPresent) >= 33*time.Millisecond {
+					previous := overlay.lastPresent
+					sc.draw(overlay)
+					overlay.Present()
+					if overlay.lastPresent != previous || !overlay.ready {
+						lastRender, haveRender = key, true
+					}
+				}
 			}
 			front, _, _ := pGetForegroundWindow.Call()
-			held, _, _ := pGetAsyncKeyState.Call(0x02) // right mouse
-			focused := !controls.overlayHidden && !controls.visible && overlay.ready &&
+			held, _, _ := pGetAsyncKeyState.Call([9]uintptr{0x02, 0x01, 0x12, 0x10, 0x04, 0x05, 0x06, 0x11, 0x20}[sc.lockSettings.activationIndex()])
+			focused := !controls.overlayHidden && !controls.visible && !controls.lockPanel.visible && overlay.ready &&
 				overlay.bind != 0 && front == overlay.bind && windowIsDisplayable(overlay.bind)
-			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, controls.TargetLockSettings(), focused, held&0x8000 != 0, time.Now())
+			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, sc.lockSettings, focused, held&0x8000 != 0, time.Now())
+			sc.lockTarget = lock.target
+			controls.lockPanel.SetLiveStatus(sc.lockStatus)
 
 			if time.Since(lastLog) > 2*time.Second {
 				lastLog = time.Now()
@@ -951,6 +985,23 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 		time.Sleep(16 * time.Millisecond)
 	}
 	return relay, nil
+}
+
+// Every setting that affects overlay pixels participates in invalidation.
+type renderKey struct {
+	frames, gaps                 uint64
+	target                       rect
+	ready                        bool
+	opacity                      uint8
+	hidden                       bool
+	display                      displaySettings
+	palette                      playerPalette
+	viewKey                      string
+	delayMS                      int
+	statusMessage                string
+	connected, hostOnline, stale bool
+	lockSettings                 targetLockSettings
+	lockTarget, lockStatus       string
 }
 
 func parseRect(s string) (rect, error) {

@@ -42,30 +42,31 @@ var (
 )
 
 type controlsWindow struct {
-	hwnd, viewList, viewStatus          uintptr
-	displayChecks                       [5]uintptr
-	lockCheck, lockSensitivity, lockFOV uintptr
-	opacitySliders                      [2]uintptr
-	opacityLabels                       [2]uintptr
-	colorFields                         [5]uintptr
-	status                              uintptr
-	visible                             bool
-	returnWindow                        uintptr
-	appearance                          viewerAppearance
-	viewKey                             string
-	viewKeys, viewTitles                []string
-	playerSignature                     string
-	appearanceDirty                     bool
-	appearanceChanged                   time.Time
-	syncSettings                        displaySyncSettings
-	syncSlider, syncLabel               uintptr
-	syncDirty                           bool
-	desktop                             *virtualDesktopManager
-	overlayToggleButton                 uintptr
-	overlayHidden                       bool
-	hotkeyField                         uintptr
-	hotkey                              overlayHotkeySetting
-	hotkeyID                            uintptr
+	hwnd, viewList, viewStatus uintptr
+	displayChecks              [5]uintptr
+	lockCheck, lockSummary     uintptr
+	lockPanel                  *lockSettingsWindow
+	opacitySliders             [2]uintptr
+	opacityLabels              [2]uintptr
+	colorFields                [5]uintptr
+	status                     uintptr
+	visible                    bool
+	returnWindow               uintptr
+	appearance                 viewerAppearance
+	viewKey                    string
+	viewKeys, viewTitles       []string
+	playerSignature            string
+	appearanceDirty            bool
+	appearanceChanged          time.Time
+	syncSettings               displaySyncSettings
+	syncSlider, syncLabel      uintptr
+	syncDirty                  bool
+	desktop                    *virtualDesktopManager
+	overlayToggleButton        uintptr
+	overlayHidden              bool
+	hotkeyField                uintptr
+	hotkey                     overlayHotkeySetting
+	hotkeyID                   uintptr
 }
 
 func appearancePath() string {
@@ -126,6 +127,8 @@ func controlsWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		}
 		if code == bnClicked {
 			switch id {
+			case idLockDetails:
+				c.lockPanel.Show()
 			case idApplyColors:
 				c.applyColors()
 			case idResetColors:
@@ -176,11 +179,9 @@ func newControlsWindow() (*controlsWindow, error) {
 		pSendMessageW.Call(handle, bmSetCheck, 1, 0)
 		c.displayChecks[i] = handle
 	}
-	c.lockCheck = createNativeControl(hwnd, "BUTTON", "目标锁定（按住右键，F12 停止）", idTargetLock, bsAutoCheckBox|wsTabStop, 20, 106, 440, 26)
-	createNativeControl(hwnd, "STATIC", "游戏灵敏度", 0, 0, 20, 141, 95, 24)
-	c.lockSensitivity = createNativeControl(hwnd, "EDIT", "2.5", 0, wsBorder|wsTabStop|esAutoHScroll, 116, 137, 70, 26)
-	createNativeControl(hwnd, "STATIC", "锁定半径(°)", 0, 0, 240, 141, 115, 24)
-	c.lockFOV = createNativeControl(hwnd, "EDIT", "5", 0, wsBorder|wsTabStop|esAutoHScroll, 360, 137, 70, 26)
+	c.lockCheck = createNativeControl(hwnd, "BUTTON", "启用目标锁定（F12 停止）", idTargetLock, bsAutoCheckBox|wsTabStop, 20, 106, 440, 26)
+	createNativeControl(hwnd, "BUTTON", "锁定设置…", idLockDetails, wsTabStop, 20, 137, 180, 28)
+	c.lockSummary = createNativeControl(hwnd, "STATIC", "", 0, 0, 215, 141, 250, 26)
 	createNativeControl(hwnd, "STATIC", "骨骼世界视角", 0, 0, 20, 178, 440, 24)
 	c.viewList = createNativeControl(hwnd, "LISTBOX", "", idViewList, wsBorder|wsVScroll|wsTabStop|lbsNotify, 20, 206, 440, 110)
 	c.viewStatus = createNativeControl(hwnd, "STATIC", "当前视角  主机当前视角", 0, 0, 20, 324, 440, 28)
@@ -218,6 +219,12 @@ func newControlsWindow() (*controlsWindow, error) {
 	c.loadOverlayHotkey()
 	c.populateAppearance()
 	c.RefreshPlayers(nil)
+	c.lockPanel, err = newLockSettingsWindow(c)
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	c.UpdateLockSummary()
 	return c, nil
 }
 
@@ -369,6 +376,9 @@ func (c *controlsWindow) Toggle() {
 }
 
 func (c *controlsWindow) Hide() {
+	if c.lockPanel != nil {
+		c.lockPanel.Hide()
+	}
 	pShowWindow.Call(c.hwnd, swHide)
 	c.visible = false
 	if c.returnWindow != 0 {
@@ -378,6 +388,9 @@ func (c *controlsWindow) Hide() {
 }
 
 func (c *controlsWindow) Close() {
+	if c.lockPanel != nil {
+		c.lockPanel.Close()
+	}
 	c.FlushSettings(true)
 	if c.hotkeyID != 0 {
 		pUnregisterHotKey.Call(c.hwnd, c.hotkeyID)
@@ -397,8 +410,11 @@ func (c *controlsWindow) ToggleOverlay() {
 }
 
 func (c *controlsWindow) TargetLockSettings() targetLockSettings {
+	cfg := defaultTargetLockSettings()
+	if c.lockPanel != nil {
+		cfg = c.lockPanel.settings
+	}
 	enabled, _, _ := pSendMessageW.Call(c.lockCheck, bmGetCheck, 0, 0)
-	sensitivity, _ := strconv.ParseFloat(strings.TrimSpace(readWindowText(c.lockSensitivity)), 64)
-	fov, _ := strconv.ParseFloat(strings.TrimSpace(readWindowText(c.lockFOV)), 64)
-	return targetLockSettings{Enabled: enabled == 1, Sensitivity: sensitivity, FOV: fov}
+	cfg.Enabled = enabled == 1
+	return cfg
 }

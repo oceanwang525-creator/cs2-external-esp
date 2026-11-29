@@ -64,18 +64,19 @@ func resolveServerURL(configured string) string {
 }
 
 type options struct {
-	server     string
-	room       string
-	key        string
-	me         string
-	meIndex    int
-	seconds    int
-	rect       string
-	autostart  bool
-	dump       string
-	pick       int
-	uiTest     bool
-	followTest bool
+	server       string
+	room         string
+	key          string
+	me           string
+	meIndex      int
+	seconds      int
+	rect         string
+	autostart    bool
+	dump         string
+	pick         int
+	uiTest       bool
+	controlsTest bool
+	followTest   bool
 }
 
 func parseFlags() options {
@@ -93,6 +94,7 @@ func parseFlags() options {
 	flag.IntVar(&o.pick, "pick", -1, "select the Nth player in the launcher automatically (testing)")
 	flag.BoolVar(&o.uiTest, "ui-test", false, "open the player dropdown, verify a menu window appears, then close it (testing)")
 	flag.BoolVar(&o.followTest, "follow-test", false, "create a window, move it, and verify the overlay bounds follow (testing)")
+	flag.BoolVar(&o.controlsTest, "controls-test", false, "verify native lock settings controls without mouse input")
 	flag.Parse()
 
 	return o

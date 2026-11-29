@@ -35,8 +35,10 @@ func lockFixture() (*targetLock, *lockTestMouse, RelaySnapshot, targetLockSettin
 		{Index: 2, SteamID: 2, Team: 3, Flags: playerAlive, Health: 100,
 			Name: "enemy", BoneMask: 1 << boneHead, Bones: []Vec3{{X: 100, Y: -5, Z: 2}}},
 	}}
+	cfg := defaultTargetLockSettings()
+	cfg.Enabled = true
 	return l, m, RelaySnapshot{Frame: f, FrameAt: now, Status: RelayStatus{Connected: true, HostOnline: true}},
-		targetLockSettings{Enabled: true, Sensitivity: 2.5, FOV: 5}, now
+		cfg, now
 }
 
 func TestAimError(t *testing.T) {

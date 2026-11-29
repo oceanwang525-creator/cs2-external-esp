@@ -39,10 +39,16 @@ uint32_t ov_geforce_window_id(void);
 int ov_geforce_frontmost(void);
 int ov_controls_enable(int enabled);
 int ov_lock_enabled(void);
-double ov_lock_sensitivity(void);
-double ov_lock_fov(void);
+void ov_lock_settings_create(const char* fields, const char* values, const char* defaults, int basicCount);
+void ov_lock_settings_set(const char* values);
+const char* ov_lock_settings_values(void);
+int ov_lock_take_apply(void);
+void ov_lock_feedback(const char* text);
+void ov_lock_live_status(const char* text);
+int ov_lock_controls_dump(const char* path);
+int ov_lock_controls_layout_test(void);
 void ov_lock_disable(void);
-int ov_lock_held(void);
+int ov_lock_held(int binding);
 int ov_lock_stop_held(void);
 int ov_lock_window_focused(uint32_t windowID);
 unsigned int ov_controls_flags(void);
@@ -78,6 +84,7 @@ import "C"
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"strings"
@@ -292,12 +299,70 @@ func largestWindow() int {
 	return best
 }
 
+func macSetLockSettings(cfg targetLockSettings) {
+	raw, _ := json.Marshal(cfg.values())
+	text := cstr(string(raw))
+	C.ov_lock_settings_set(text)
+	freeCString(text)
+}
+
+func macLockValues() (targetLockSettings, error) {
+	var values map[string]string
+	if err := json.Unmarshal([]byte(C.GoString(C.ov_lock_settings_values())), &values); err != nil {
+		return targetLockSettings{}, err
+	}
+	return parseTargetLockValues(values)
+}
+
 func runUI(ctx context.Context, o options) (*Relay, error) {
 	lock := newTargetLock()
 	defer lock.close()
 	controlsHint = "⌘P = 显示控制台    F12 = 停止锁定"
 	C.ov_init()
 	C.ov_launcher_create(cstr(o.server), cstr(o.room), cstr(o.key))
+	lockSettings := loadTargetLockSettings()
+	fields, _ := json.Marshal(lockFields)
+	values, _ := json.Marshal(lockSettings.values())
+	defaults, _ := json.Marshal(defaultTargetLockSettings().values())
+	fieldText, valueText, defaultText := cstr(string(fields)), cstr(string(values)), cstr(string(defaults))
+	C.ov_lock_settings_create(fieldText, valueText, defaultText, C.int(lockBasicFieldCount))
+	freeCString(fieldText)
+	freeCString(valueText)
+	freeCString(defaultText)
+	if o.controlsTest {
+		test := defaultTargetLockSettings()
+		test.FOV = 9
+		test.Activation = "alt"
+		test.Bone = "chest"
+		test.ShowRange = false
+		macSetLockSettings(test)
+		if C.ov_lock_controls_layout_test() != 1 {
+			return nil, fmt.Errorf("native lock panel expand/collapse failed")
+		}
+		got, err := macLockValues()
+		if err != nil || got != test {
+			return nil, fmt.Errorf("native lock panel round-trip failed: %v", err)
+		}
+		for _, choice := range lockActivationChoices {
+			test.Activation = choice.Value
+			macSetLockSettings(test)
+			candidate, err := macLockValues()
+			if err != nil || candidate != test {
+				return nil, fmt.Errorf("native activation choice failed: %s", choice.Value)
+			}
+		}
+		macSetLockSettings(defaultTargetLockSettings())
+		if o.dump != "" {
+			path := cstr(o.dump)
+			ok := C.ov_lock_controls_dump(path)
+			freeCString(path)
+			if ok != 1 {
+				return nil, fmt.Errorf("lock settings screenshot failed")
+			}
+		}
+		fmt.Println("lock controls self-test passed")
+		return nil, nil
+	}
 
 	if o.uiTest {
 		fmt.Printf("fields: server=%q room=%q key=%q\n", launcherGet(0), launcherGet(1), launcherGet(2))
@@ -381,6 +446,22 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		}
 
 		C.ov_pump()
+		if C.ov_lock_take_apply() != 0 {
+			candidate, err := macLockValues()
+			message := "参数已应用并保存。F12 可立即关闭锁定。"
+			if err == nil {
+				lockSettings = candidate
+				macSetLockSettings(lockSettings)
+				if err = saveTargetLockSettings(lockSettings); err != nil {
+					message = "参数已应用，保存失败。" + err.Error()
+				}
+			} else {
+				message = err.Error()
+			}
+			text := cstr(message)
+			C.ov_lock_feedback(text)
+			freeCString(text)
+		}
 		if C.ov_lock_stop_held() != 0 {
 			C.ov_lock_disable()
 		}
@@ -563,6 +644,8 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 			}
 			sc.viewKey = C.GoString(C.ov_controls_view_key())
 			sc.delayMS = int(C.ov_controls_delay_ms())
+			lockSettings.Enabled = C.ov_lock_enabled() != 0
+			sc.lockSettings = lockSettings
 			flags := uint32(C.ov_controls_flags())
 			sc.display = displaySettings{Boxes: flags&1 != 0, Health: flags&2 != 0,
 				Skeleton: flags&4 != 0, Names: flags&8 != 0, Teammates: flags&16 != 0}
@@ -582,11 +665,13 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 				canvas.Present()
 			}
 
-			cfg := targetLockSettings{Enabled: C.ov_lock_enabled() != 0,
-				Sensitivity: float64(C.ov_lock_sensitivity()), FOV: float64(C.ov_lock_fov())}
 			focused := C.ov_controls_overlay_hidden() == 0 && canvas.missingSince.IsZero() &&
 				C.ov_lock_window_focused(C.uint32_t(canvas.windowID)) != 0
-			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, cfg, focused, C.ov_lock_held() != 0, time.Now())
+			sc.lockStatus = lock.step(relay.Snapshot(), sc.viewKey, sc.lockSettings, focused, C.ov_lock_held(C.int(sc.lockSettings.activationIndex())) != 0, time.Now())
+			sc.lockTarget = lock.target
+			statusText := cstr(sc.lockStatus)
+			C.ov_lock_live_status(statusText)
+			freeCString(statusText)
 
 			if time.Since(lastLog) > 2*time.Second {
 				lastLog = time.Now()

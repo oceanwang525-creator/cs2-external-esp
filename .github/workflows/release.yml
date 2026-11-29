@@ -103,9 +103,9 @@ jobs:
           echo "# Changelog" > CHANGELOG.md
           echo "" >> CHANGELOG.md
           echo "Viewer tests ran on Windows x64 and macOS arm64. Relay integration and C++ protocol/camera/endpoint tests passed for this commit." >> CHANGELOG.md
-          echo "目标锁定实验版：控制台中启用后按住右键跟随，F12 关闭。灵敏度默认 2.5，锁定半径默认 5°。默认关闭，松键、失焦、断线或数据过期即停止。" >> CHANGELOG.md
-          echo "Windows 使用 SendInput，macOS 使用 CGEvent。ZIP 附带 Windows 鼠标对照工具，DMG 附带独立 CoreHID Lab。" >> CHANGELOG.md
-          echo "自动测试使用模拟输入，覆盖目标保持、角度换算、位移限制、过期与失焦停止、输入错误和释放资源。Windows 和 macOS 工具执行无输入自检，macOS 安装包执行窗口跟随自测。" >> CHANGELOG.md
+          echo "目标锁定面板默认仅显示常用项，其余参数收进「更多设置」。触发按键可选择鼠标左右中键、侧键 1/2、Alt / Option、Shift、Ctrl / Control 或空格并保存。支持头/颈/胸部位、目标保持或每帧最近、灵敏度、半径、平滑、位移上限、死区、过期时间和水平/垂直系数。点击应用保存到本机，启动默认关闭，F12 立即停止。" >> CHANGELOG.md
+          echo "Windows 使用 SendInput，macOS 使用 CGEvent。ZIP 附带 Windows 鼠标对照工具，DMG 附带独立 CoreHID Lab。范围圈、目标标记与状态文字可独立关闭，范围圈颜色、不透明度和线宽可配置，并适应开镜、画面比例与窗口尺寸。" >> CHANGELOG.md
+          echo "自动测试使用模拟输入，覆盖配置校验、目标保持与切换、瞄准部位、平滑、死区、位移限制、超时、失焦、重复快照、输入错误与资源释放。多 FOV、宽高比和仰俯角测试核对范围圈与筛选角度。打包程序执行双平台原生面板控件往返与展开/折叠自测，macOS 另执行窗口跟随自测，鼠标工具执行无输入自检。" >> CHANGELOG.md
           echo "实机待验证：Windows/macOS 桌面移动和按键行为、实时 host-to-viewer 联动、灵敏度校准、GeForce NOW 接受输入及游戏内锁定、全屏和多显示器。历史 macOS CGEvent 探测未观察到明确镜头转动。目标筛选尚无逐玩家遮挡检测。" >> CHANGELOG.md
           echo "签名依赖：macOS 为 ad-hoc 签名，未经公证；Windows 程序未签名。CoreHID Lab 的真实虚拟设备注册仍需 Apple 批准的虚拟设备 entitlement、匹配描述文件与签名。Windows VHF 驱动尚处研究阶段。" >> CHANGELOG.md
           echo "" >> CHANGELOG.md
@@ -139,6 +139,7 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
           body_path: CHANGELOG.md
           files: |
             release.zip

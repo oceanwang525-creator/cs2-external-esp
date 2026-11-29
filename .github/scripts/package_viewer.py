@@ -34,6 +34,7 @@ if system == "Windows":
     executable = OUTPUT / f"{name}.exe"
     run(["go", "build", "-trimpath", "-ldflags", "-s -w -H=windowsgui", "-o", str(executable), "."],
         GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
+    run([str(executable), "--controls-test"])
     probe = OUTPUT / f"CS2-Windows-Mouse-Probe-x64-{VERSION}.exe"
     run(["go", "build", "-trimpath", "-ldflags", "-s -w", "-o", str(probe), "./cmd/win-mouse-probe"],
         GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
@@ -85,6 +86,7 @@ elif system == "Darwin":
     run(["codesign", "--force", "--sign", "-", str(contents.parent)])
     run(["codesign", "--verify", "--deep", "--strict", str(contents.parent)])
     run([str(executable), "--follow-test"])
+    run([str(executable), "--controls-test"])
     package = OUTPUT / f"CS2-Remote-Viewer-GeForceNOW-arm64-{VERSION}.dmg"
     run(["hdiutil", "create", "-volname", f"CS2 Remote Viewer {VERSION}", "-srcfolder", str(staging),
          "-format", "UDZO", "-ov", str(package)])
@@ -103,7 +105,7 @@ report = {
     "platform": system,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
     "tests": "Viewer tests and go vet passed before this packaging step",
-    "packaged_self_test": "window-follow" if system == "Darwin" else "mouse-probe zero-input self-test and permission check",
+    "packaged_self_test": "native lock controls and window-follow" if system == "Darwin" else "native lock controls and mouse-probe zero-input self-test and permission check",
     "remaining_validation": [
         "Physical Windows/macOS desktop mouse movement and hold-key behavior",
         "Live host-to-viewer target lock and sensitivity calibration",

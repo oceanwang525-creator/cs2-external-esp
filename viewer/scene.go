@@ -76,12 +76,14 @@ type scene struct {
 	display       displaySettings
 	palette       playerPalette
 	viewKey       string
+	lockSettings  targetLockSettings
+	lockTarget    string
 	lockStatus    string
 	delayMS       int
 }
 
 func newScene(relay *Relay, o options) *scene {
-	return &scene{relay: relay, opts: o, selected: -1, display: defaultDisplaySettings(), palette: defaultPlayerPalette(), delayMS: defaultDisplayDelayMS}
+	return &scene{relay: relay, opts: o, selected: -1, display: defaultDisplaySettings(), palette: defaultPlayerPalette(), lockSettings: defaultTargetLockSettings(), delayMS: defaultDisplayDelayMS}
 }
 
 func (s *scene) update() {
@@ -201,6 +203,7 @@ func (s *scene) draw(c canvas) {
 	}
 
 	s.drawBomb(c, m, w, h, f)
+	s.drawTargetLock(c, m, w, h, f)
 
 	viewer := "host"
 	if host != nil {
@@ -211,7 +214,7 @@ func (s *scene) draw(c canvas) {
 	c.Text(16, 16, hud, color.RGBA{200, 205, 215, 255})
 
 	c.Text(16, h-24, controlsHint, colorDim)
-	if s.lockStatus != "" {
+	if s.lockSettings.ShowStatus && s.lockStatus != "" {
 		c.Text(16, h-44, s.lockStatus, colorBomb)
 	}
 
@@ -233,7 +236,8 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 	maxX, maxY := float32(-math.MaxFloat32), float32(-math.MaxFloat32)
 	any := false
 
-	projected := make(map[int]Vec2, 24)
+	var projected [32]Vec2
+	var projectedValid [32]bool
 
 	for i := 0; i < 32; i++ {
 		if p.BoneMask&(1<<uint(i)) == 0 {
@@ -248,6 +252,7 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 			continue
 		}
 		projected[i] = sp
+		projectedValid[i] = true
 		any = true
 		if sp.X < minX {
 			minX = sp.X
@@ -289,11 +294,10 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 		// skeleton
 		skeletonColor := color.RGBA{boxColor.R, boxColor.G, boxColor.B, 160}
 		for _, conn := range skeletonConnections {
-			a, okA := projected[conn[0]]
-			b, okB := projected[conn[1]]
-			if !okA || !okB {
+			if !projectedValid[conn[0]] || !projectedValid[conn[1]] {
 				continue
 			}
+			a, b := projected[conn[0]], projected[conn[1]]
 			c.Line(a.X, a.Y, b.X, b.Y, skeletonColor)
 		}
 

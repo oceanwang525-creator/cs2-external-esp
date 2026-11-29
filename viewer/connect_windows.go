@@ -245,7 +245,7 @@ func newConnectWindow(o options) (*connectWindow, error) {
 	}
 	pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer 0.6.4 · GeForce NOW")
+	title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer 0.6.6 · GeForce NOW")
 
 	hwnd, _, callErr := pCreateWindowExW.Call(
 		0,
@@ -548,6 +548,11 @@ func (c *connectWindow) Pump() {
 		r, _, _ := pPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmRemove)
 		if r == 0 {
 			return
+		}
+		if gLockSettings != nil && gLockSettings.visible {
+			if handled, _, _ := pIsDialogMessageW.Call(gLockSettings.hwnd, uintptr(unsafe.Pointer(&m))); handled != 0 {
+				continue
+			}
 		}
 		if gControls != nil && gControls.visible {
 			if handled, _, _ := pIsDialogMessageW.Call(gControls.hwnd, uintptr(unsafe.Pointer(&m))); handled != 0 {

@@ -29,8 +29,23 @@ static void ov_view_selection_changed(void);
 static NSTextField *makeLabel(NSRect frame, NSString *text);
 static NSButton *gDisplayChecks[5];
 static NSButton *gTargetLock = nil;
-static NSTextField *gLockSensitivity = nil;
-static NSTextField *gLockFOV = nil;
+static NSPanel *gLockPanel = nil;
+static NSTextField *gLockSummary = nil;
+static NSTextField *gLockFeedback = nil;
+static NSTextField *gLockLiveStatus = nil;
+static NSArray<NSDictionary *> *gLockFields = nil;
+static NSMutableDictionary<NSString *, NSControl *> *gLockControls = nil;
+static NSDictionary<NSString *, NSString *> *gLockAppliedValues = nil;
+static NSDictionary<NSString *, NSString *> *gLockDefaultValues = nil;
+static BOOL gLockApply = NO;
+static BOOL gLockExpanded = NO;
+static NSUInteger gLockBasicCount = 7;
+static NSButton *gLockMoreButton = nil;
+static NSButton *gLockApplyButton = nil;
+static NSButton *gLockResetButton = nil;
+static NSMutableDictionary<NSString *, NSTextField *> *gLockLabels = nil;
+static void ov_layout_lock_settings(void);
+static void ov_populate_lock_settings(NSDictionary<NSString *, NSString *> *values);
 static NSButton *gOverlayToggleButton = nil;
 static NSButton *gOverlayHotkeyButton = nil;
 static NSTextField *gOverlayHotkeyStatus = nil;
@@ -220,6 +235,10 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
 - (void)toggleConsole:(id)sender;
 - (void)appearanceChanged:(id)sender;
 - (void)displayDelayChanged:(id)sender;
+- (void)showLockSettings:(id)sender;
+- (void)applyLockSettings:(id)sender;
+- (void)resetLockSettings:(id)sender;
+- (void)toggleLockAdvanced:(id)sender;
 - (void)resetAppearance:(id)sender;
 - (void)toggleOverlay:(id)sender;
 - (void)recordOverlayHotkey:(id)sender;
@@ -296,7 +315,21 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
   gOverlayHotkeyButton.title = @"按下快捷键…";
   gOverlayHotkeyStatus.stringValue = @"支持组合键，Esc 取消。";
 }
+- (void)showLockSettings:(id)sender {
+  NSMutableDictionary *values = [gLockAppliedValues mutableCopy];
+  values[@"enabled"] = gTargetLock.state == NSControlStateValueOn ? @"true" : @"false";
+  ov_populate_lock_settings(values);
+  [gLockPanel makeKeyAndOrderFront:nil];
+  [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)toggleLockAdvanced:(id)sender { gLockExpanded = !gLockExpanded; ov_layout_lock_settings(); }
+- (void)applyLockSettings:(id)sender { [gLockPanel makeFirstResponder:nil]; gLockApply = YES; }
+- (void)resetLockSettings:(id)sender {
+  ov_populate_lock_settings(gLockDefaultValues);
+  gLockFeedback.stringValue = @"已恢复默认值，点击应用设置。";
+}
 - (BOOL)windowShouldClose:(NSWindow *)sender {
+  if (sender == gLockPanel) { [gLockPanel orderOut:nil]; [gConsole makeKeyAndOrderFront:nil]; return NO; }
   if (sender == gConsole) { ov_console_toggle(); return NO; }
   return YES;
 }
@@ -463,17 +496,17 @@ static void ov_console_create(void) {
   }
   gTargetLock = [[OvButton alloc] initWithFrame:NSMakeRect(20, 590, 400, 26)];
   [gTargetLock setButtonType:NSButtonTypeSwitch];
-  gTargetLock.title = @"目标锁定（按住右键，F12 停止）";
+  gTargetLock.title = @"启用目标锁定（F12 停止）";
   gTargetLock.state = NSControlStateValueOff;
   [gConsole.contentView addSubview:gTargetLock];
-  [gConsole.contentView addSubview:makeLabel(NSMakeRect(20, 556, 95, 24), @"游戏灵敏度")];
-  gLockSensitivity = makeField(NSMakeRect(116, 556, 65, 24), @"2.5");
-  [gLockSensitivity setAccessibilityLabel:@"游戏灵敏度"];
-  [gConsole.contentView addSubview:gLockSensitivity];
-  [gConsole.contentView addSubview:makeLabel(NSMakeRect(220, 556, 115, 24), @"锁定半径(°)")];
-  gLockFOV = makeField(NSMakeRect(345, 556, 65, 24), @"5");
-  [gLockFOV setAccessibilityLabel:@"锁定半径"];
-  [gConsole.contentView addSubview:gLockFOV];
+  NSButton *lockDetails = [[OvButton alloc] initWithFrame:NSMakeRect(20, 552, 170, 30)];
+  lockDetails.title = @"锁定设置…";
+  lockDetails.bezelStyle = NSBezelStyleRounded;
+  lockDetails.target = gController;
+  lockDetails.action = @selector(showLockSettings:);
+  [gConsole.contentView addSubview:lockDetails];
+  gLockSummary = makeLabel(NSMakeRect(200, 556, 220, 24), @"");
+  [gConsole.contentView addSubview:gLockSummary];
   [gConsole.contentView addSubview:makeLabel(NSMakeRect(20, 522, 400, 24), @"骨骼世界视角")];
   NSScrollView *playersScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 414, 400, 100)];
   playersScroll.hasVerticalScroller = YES;
@@ -608,12 +641,12 @@ static void ov_hide_color_panel(void) {
 }
 
 static void ov_console_toggle(void) {
-  if (!gMappingActive) return;
   ov_console_create();
   if (gConsole.isVisible) {
     ov_cancel_hotkey_recording();
     ov_hide_color_panel();
     [gConsole orderOut:nil];
+    [gLockPanel orderOut:nil];
     gOverlay.level = NSScreenSaverWindowLevel;
     [gReturnApplication activateWithOptions:0];
     gReturnApplication = nil;
@@ -644,6 +677,7 @@ int ov_controls_enable(int enabled) {
     return (int)status;
   }
   ov_hide_color_panel();
+  [gLockPanel orderOut:nil];
   [gConsole orderOut:nil];
   gOverlay.level = NSScreenSaverWindowLevel;
   gReturnApplication = nil;
@@ -890,6 +924,13 @@ void ov_launcher_create(const char *server, const char *room, const char *key) {
     start.target = gController;
     start.action = @selector(startClicked:);
     [content addSubview:start];
+    NSButton *controls = [[OvButton alloc] initWithFrame:NSMakeRect(192, 210, 180, 34)];
+    controls.title = @"显示控制台";
+    controls.bezelStyle = NSBezelStyleRounded;
+    controls.target = gController;
+    controls.action = @selector(toggleConsole:);
+    [content addSubview:controls];
+
 
     gFollowGeForce = [[OvButton alloc] initWithFrame:NSMakeRect(16, 170, 300, 26)];
     [gFollowGeForce setButtonType:NSButtonTypeSwitch];
@@ -1472,20 +1513,23 @@ void ov_overlay_present(void) {
 }
 
 int ov_lock_enabled(void) { return gTargetLock.state == NSControlStateValueOn; }
-static double ov_lock_number(NSTextField *field) {
-  NSScanner *scanner = [NSScanner scannerWithString:field.stringValue ?: @""];
-  scanner.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-  double value = 0;
-  return [scanner scanDouble:&value] && scanner.isAtEnd ? value : 0;
+void ov_lock_disable(void) {
+  gTargetLock.state = NSControlStateValueOff;
+  ((NSButton *)gLockControls[@"enabled"]).state = NSControlStateValueOff;
 }
-double ov_lock_sensitivity(void) { return ov_lock_number(gLockSensitivity); }
-double ov_lock_fov(void) { return ov_lock_number(gLockFOV); }
-void ov_lock_disable(void) { gTargetLock.state = NSControlStateValueOff; }
-int ov_lock_held(void) { return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonRight); }
+int ov_lock_held(int binding) {
+  if (binding == 2) return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskAlternate) != 0;
+  if (binding == 3) return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskShift) != 0;
+  if (binding == 7) return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskControl) != 0;
+  if (binding == 8) return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kVK_Space);
+  const CGMouseButton buttons[] = {kCGMouseButtonRight, kCGMouseButtonLeft, 0, 0, kCGMouseButtonCenter, 3, 4};
+  if (binding < 0 || binding >= 7) return 0;
+  return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, buttons[binding]);
+}
 int ov_lock_stop_held(void) { return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kVK_F12); }
 
 int ov_lock_window_focused(uint32_t windowID) {
-  if (!windowID || gConsole.isVisible || gLauncher.isVisible) return 0;
+  if (!windowID || gConsole.isVisible || gLockPanel.isVisible || gLauncher.isVisible) return 0;
   pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
   CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
   if (!list) return 0;
@@ -1497,4 +1541,178 @@ int ov_lock_window_focused(uint32_t windowID) {
   }
   CFRelease(list);
   return found ? 1 : 0;
+}
+
+static void ov_populate_lock_settings(NSDictionary<NSString *, NSString *> *values) {
+  for (NSDictionary *field in gLockFields) {
+    NSString *key = field[@"key"], *kind = field[@"kind"];
+    NSControl *control = gLockControls[key];
+    NSString *value = values[key] ?: @"";
+    if ([kind isEqualToString:@"bool"]) {
+      ((NSButton *)control).state = [value isEqualToString:@"true"] ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if ([kind isEqualToString:@"choice"]) {
+      NSArray *choices = field[@"choices"];
+      for (NSUInteger i = 0; i < choices.count; ++i) {
+        if ([choices[i][@"value"] isEqualToString:value]) [(NSPopUpButton *)control selectItemAtIndex:i];
+      }
+    } else control.stringValue = value;
+  }
+}
+
+void ov_lock_settings_set(const char *json) {
+  NSData *data = [[NSString stringWithUTF8String:json] dataUsingEncoding:NSUTF8StringEncoding];
+  gLockAppliedValues = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  ov_populate_lock_settings(gLockAppliedValues);
+  gTargetLock.state = [gLockAppliedValues[@"enabled"] isEqualToString:@"true"] ? NSControlStateValueOn : NSControlStateValueOff;
+  gLockSummary.stringValue = [NSString stringWithFormat:@"范围 %@°  ·  %@ ms", gLockAppliedValues[@"fov"], gLockAppliedValues[@"smooth_ms"]];
+}
+
+void ov_lock_settings_create(const char *fieldsJSON, const char *valuesJSON, const char *defaultsJSON, int basicCount) {
+  gLockBasicCount = basicCount;
+  ov_console_create();
+  NSData *data = [[NSString stringWithUTF8String:fieldsJSON] dataUsingEncoding:NSUTF8StringEncoding];
+  gLockFields = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  data = [[NSString stringWithUTF8String:defaultsJSON] dataUsingEncoding:NSUTF8StringEncoding];
+  gLockDefaultValues = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  gLockControls = [NSMutableDictionary dictionary];
+  gLockLabels = [NSMutableDictionary dictionary];
+  gLockPanel = [[OvConsolePanel alloc] initWithContentRect:NSMakeRect(0, 0, 500, 350)
+      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow | NSWindowStyleMaskNonactivatingPanel
+      backing:NSBackingStoreBuffered defer:NO];
+  gLockPanel.title = @"目标锁定设置";
+  gLockPanel.contentView.wantsLayer = YES;
+  gLockPanel.contentView.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor;
+  gLockPanel.releasedWhenClosed = NO;
+  gLockPanel.hidesOnDeactivate = NO;
+  gLockPanel.delegate = gController;
+  gLockPanel.level = NSFloatingWindowLevel + 2;
+  gLockPanel.collectionBehavior = ov_floating_collection_behavior();
+  for (NSUInteger i = 0; i < gLockFields.count; ++i) {
+    NSDictionary *field = gLockFields[i];
+    NSString *kind = field[@"kind"], *label = field[@"label"];
+    double y = 638 - i * 30;
+    NSControl *control;
+    if ([kind isEqualToString:@"bool"]) {
+      NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20, y, 560, 26)];
+      [check setButtonType:NSButtonTypeSwitch];
+      check.title = label;
+      control = check;
+    } else {
+      NSTextField *title = makeLabel(NSMakeRect(20, y, 345, 24), label);
+      gLockLabels[field[@"key"]] = title;
+      [gLockPanel.contentView addSubview:title];
+      if ([kind isEqualToString:@"choice"]) {
+        NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(370, y, 210, 26) pullsDown:NO];
+        for (NSDictionary *choice in field[@"choices"]) [popup addItemWithTitle:choice[@"label"]];
+        control = popup;
+      } else control = makeField(NSMakeRect(370, y, 210, 24), @"");
+    }
+    [control setAccessibilityLabel:label];
+    gLockControls[field[@"key"]] = control;
+    [gLockPanel.contentView addSubview:control];
+  }
+  gLockFeedback = makeLabel(NSMakeRect(20, 82, 560, 38), @"更改后点击应用。参数保存在本机，启动时锁定保持关闭。");
+  gLockFeedback.font = [NSFont systemFontOfSize:12];
+  gLockFeedback.maximumNumberOfLines = 2;
+  [gLockPanel.contentView addSubview:gLockFeedback];
+  gLockLiveStatus = makeLabel(NSMakeRect(20, 56, 560, 24), @"Lock OFF");
+  gLockLiveStatus.font = [NSFont systemFontOfSize:11];
+  [gLockPanel.contentView addSubview:gLockLiveStatus];
+  for (int i = 0; i < 2; ++i) {
+    NSButton *button = [[OvButton alloc] initWithFrame:NSMakeRect(i == 0 ? 20 : 390, 16, i == 0 ? 160 : 190, 30)];
+    button.title = i == 0 ? @"恢复默认" : @"应用并保存";
+    if (i == 1) button.keyEquivalent = @"\r";
+    button.bezelStyle = NSBezelStyleRounded;
+    button.target = gController;
+    button.action = i == 0 ? @selector(resetLockSettings:) : @selector(applyLockSettings:);
+    [gLockPanel.contentView addSubview:button];
+    if (i == 0) gLockResetButton = button; else gLockApplyButton = button;
+  }
+  gLockMoreButton = [[OvButton alloc] initWithFrame:NSMakeRect(20, 128, 180, 28)];
+  gLockMoreButton.bezelStyle = NSBezelStyleRounded;
+  gLockMoreButton.target = gController;
+  gLockMoreButton.action = @selector(toggleLockAdvanced:);
+  [gLockPanel.contentView addSubview:gLockMoreButton];
+  ov_layout_lock_settings();
+  ov_lock_settings_set(valuesJSON);
+  [gLockPanel center];
+}
+
+const char *ov_lock_settings_values(void) {
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  for (NSDictionary *field in gLockFields) {
+    NSString *key = field[@"key"], *kind = field[@"kind"];
+    NSControl *control = gLockControls[key];
+    if ([kind isEqualToString:@"bool"]) {
+      values[key] = ((NSButton *)control).state == NSControlStateValueOn ? @"true" : @"false";
+    } else if ([kind isEqualToString:@"choice"]) {
+      NSInteger i = ((NSPopUpButton *)control).indexOfSelectedItem;
+      NSArray *choices = field[@"choices"];
+      values[key] = i >= 0 && i < (NSInteger)choices.count ? choices[i][@"value"] : @"";
+    } else values[key] = [control.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  }
+  NSData *data = [NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
+  static char *result = NULL;
+  free(result);
+  result = strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+  return result;
+}
+int ov_lock_take_apply(void) { BOOL result = gLockApply; gLockApply = NO; return result; }
+void ov_lock_feedback(const char *text) { gLockFeedback.stringValue = [NSString stringWithUTF8String:text]; }
+void ov_lock_live_status(const char *text) {
+  NSString *value = [NSString stringWithUTF8String:text];
+  if (![gLockLiveStatus.stringValue isEqualToString:value]) gLockLiveStatus.stringValue = value;
+}
+int ov_lock_controls_dump(const char *path) {
+  [gController showLockSettings:nil];
+  ov_pump();
+  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  ov_pump();
+  [gLockPanel.contentView layoutSubtreeIfNeeded];
+  [gLockPanel.contentView displayIfNeeded];
+  NSBitmapImageRep *bitmap = [gLockPanel.contentView bitmapImageRepForCachingDisplayInRect:gLockPanel.contentView.bounds];
+  if (!bitmap) return 0;
+  [gLockPanel.contentView cacheDisplayInRect:gLockPanel.contentView.bounds toBitmapImageRep:bitmap];
+  NSData *data = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+  return [data writeToFile:[NSString stringWithUTF8String:path] atomically:YES] ? 1 : 0;
+}
+
+static void ov_layout_lock_settings(void) {
+  NSUInteger visibleCount = gLockExpanded ? gLockFields.count : gLockBasicCount;
+  double step = gLockExpanded ? 28 : 30;
+  double width = gLockExpanded ? 600 : 500;
+  double height = visibleCount * step + 170;
+  [gLockPanel setContentSize:NSMakeSize(width, height)];
+  for (NSUInteger i = 0; i < gLockFields.count; ++i) {
+    NSDictionary *field = gLockFields[i];
+    NSControl *control = gLockControls[field[@"key"]];
+    NSTextField *label = gLockLabels[field[@"key"]];
+    control.hidden = i >= visibleCount;
+    label.hidden = i >= visibleCount;
+    double y = height - 42 - i * step;
+    BOOL check = [field[@"kind"] isEqualToString:@"bool"];
+    control.frame = NSMakeRect(check ? 20 : width - 230, y, check ? width - 40 : 210, 26);
+    label.frame = NSMakeRect(20, y, width - 260, 24);
+  }
+  gLockMoreButton.title = gLockExpanded ? @"收起更多设置 ▴" : @"更多设置 ▾";
+  gLockFeedback.frame = NSMakeRect(20, 82, width - 40, 38);
+  gLockLiveStatus.frame = NSMakeRect(20, 56, width - 40, 24);
+  gLockApplyButton.frame = NSMakeRect(width - 210, 16, 190, 30);
+  [gLockPanel center];
+}
+
+int ov_lock_controls_layout_test(void) {
+  for (int expanded = 0; expanded <= 1; ++expanded) {
+    gLockExpanded = expanded;
+    ov_layout_lock_settings();
+    for (NSUInteger i = 0; i < gLockFields.count; ++i) {
+      NSString *key = gLockFields[i][@"key"];
+      BOOL expectedHidden = !expanded && i >= gLockBasicCount;
+      if (gLockControls[key].hidden != expectedHidden) return 0;
+      if (gLockLabels[key] && gLockLabels[key].hidden != expectedHidden) return 0;
+    }
+  }
+  gLockExpanded = NO;
+  ov_layout_lock_settings();
+  return 1;
 }
