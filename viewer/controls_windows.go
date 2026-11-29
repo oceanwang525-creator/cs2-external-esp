@@ -42,7 +42,7 @@ var (
 
 type controlsWindow struct {
 	hwnd, viewList, viewStatus uintptr
-	displayChecks              [5]uintptr
+	displayChecks              [6]uintptr
 	opacitySliders             [2]uintptr
 	opacityLabels              [2]uintptr
 	colorFields                [5]uintptr
@@ -123,6 +123,11 @@ func controlsWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		if code == bnClicked {
+			if id == idDisplayFirst+5 {
+				checked, _, _ := pSendMessageW.Call(c.displayChecks[5], bmGetCheck, 0, 0)
+				c.appearance.ShowC4 = checked == 1
+				c.persistAppearance()
+			}
 			switch id {
 			case idApplyColors:
 				c.applyColors()
@@ -169,11 +174,16 @@ func newControlsWindow() (*controlsWindow, error) {
 	c.syncSettings = decodeDisplaySyncSettings(syncData)
 	gControls = c
 	for i, title := range []string{"人物方框", "血条", "骨骼", "人物名称与状态", "队友"} {
+		width := int32(440)
+		if i == 4 {
+			width = 180
+		}
 		handle := createNativeControl(hwnd, "BUTTON", title, idDisplayFirst+i, bsAutoCheckBox|wsTabStop,
-			20, int32(16+i*30), 440, 26)
+			20, int32(16+i*30), width, 26)
 		pSendMessageW.Call(handle, bmSetCheck, 1, 0)
 		c.displayChecks[i] = handle
 	}
+	c.displayChecks[5] = createNativeControl(hwnd, "BUTTON", "携带 C4", idDisplayFirst+5, bsAutoCheckBox|wsTabStop, 230, 136, 230, 26)
 	createNativeControl(hwnd, "STATIC", "骨骼世界视角", 0, 0, 20, 178, 440, 24)
 	c.viewList = createNativeControl(hwnd, "LISTBOX", "", idViewList, wsBorder|wsVScroll|wsTabStop|lbsNotify, 20, 206, 440, 110)
 	c.viewStatus = createNativeControl(hwnd, "STATIC", "当前视角  主机当前视角", 0, 0, 20, 324, 440, 28)
@@ -222,6 +232,11 @@ func setNativeText(hwnd uintptr, text string) {
 }
 
 func (c *controlsWindow) populateAppearance() {
+	checked := uintptr(0)
+	if c.appearance.ShowC4 {
+		checked = 1
+	}
+	pSendMessageW.Call(c.displayChecks[5], bmSetCheck, checked, 0)
 	pSendMessageW.Call(c.opacitySliders[0], tbmSetPos, 1, uintptr(c.appearance.OverlayOpacity))
 	pSendMessageW.Call(c.opacitySliders[1], tbmSetPos, 1, uintptr(c.appearance.PanelOpacity))
 	for i, field := range c.colorFields {
@@ -288,12 +303,12 @@ func (c *controlsWindow) applyColors() {
 }
 
 func (c *controlsWindow) Display() displaySettings {
-	var enabled [5]bool
+	var enabled [6]bool
 	for i, handle := range c.displayChecks {
 		value, _, _ := pSendMessageW.Call(handle, bmGetCheck, 0, 0)
 		enabled[i] = value == 1
 	}
-	return displaySettings{Boxes: enabled[0], Health: enabled[1], Skeleton: enabled[2], Names: enabled[3], Teammates: enabled[4]}
+	return displaySettings{Boxes: enabled[0], Health: enabled[1], Skeleton: enabled[2], Names: enabled[3], Teammates: enabled[4], ShowC4: enabled[5]}
 }
 
 func (c *controlsWindow) RefreshPlayers(frame *Frame) {
@@ -387,4 +402,26 @@ func (c *controlsWindow) ToggleOverlay() {
 		title = "显示映射"
 	}
 	setNativeText(c.overlayToggleButton, title)
+}
+
+func (c *controlsWindow) c4ControlsSelfTest() error {
+	original := c.appearance
+	defer func() {
+		c.appearance = original
+		c.populateAppearance()
+		c.appearanceDirty = false
+	}()
+	for _, enabled := range []bool{false, true} {
+		checked := uintptr(0)
+		if enabled {
+			checked = 1
+		}
+		pSendMessageW.Call(c.displayChecks[5], bmSetCheck, checked, 0)
+		controlsWndProc(c.hwnd, wmCommand, idDisplayFirst+5, 0)
+		if c.Display().ShowC4 != enabled || c.appearance.ShowC4 != enabled || !c.appearanceDirty {
+			return fmt.Errorf("native C4 display controls self-test failed")
+		}
+	}
+	fmt.Println("C4 display controls self-test passed")
+	return nil
 }

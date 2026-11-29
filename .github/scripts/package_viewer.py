@@ -34,6 +34,7 @@ if system == "Windows":
     executable = OUTPUT / f"{name}.exe"
     run(["go", "build", "-trimpath", "-ldflags", "-s -w -H=windowsgui", "-o", str(executable), "."],
         GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
+    run([str(executable), "--controls-test"])
     package = OUTPUT / f"{name}.zip"
     with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(executable, f"{name}/{executable.name}")
@@ -71,6 +72,7 @@ elif system == "Darwin":
         applications.symlink_to("/Applications", target_is_directory=True)
     run(["codesign", "--force", "--sign", "-", str(contents.parent)])
     run(["codesign", "--verify", "--deep", "--strict", str(contents.parent)])
+    run([str(executable), "--controls-test"])
     package = OUTPUT / f"CS2-Remote-Viewer-GeForceNOW-arm64-{VERSION}.dmg"
     run(["hdiutil", "create", "-volname", f"CS2 Remote Viewer {VERSION}", "-srcfolder", str(staging),
          "-format", "UDZO", "-ov", str(package)])
@@ -89,6 +91,7 @@ report = {
     "platform": system,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
     "tests": "Viewer tests and go vet passed before this packaging step",
+    "packaged_self_test": "native C4 display toggle and preference state",
     "remaining_validation": ["GeForce NOW gameplay alignment, fullscreen and multi-monitor runtime"],
     "signing": "ad-hoc, not notarized" if system == "Darwin" else "unsigned",
     "sha256": checksums,

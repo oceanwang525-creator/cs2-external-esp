@@ -27,7 +27,8 @@ static BOOL gUpdatingViewPlayers = NO;
 static char gViewKey[256];
 static void ov_view_selection_changed(void);
 static NSTextField *makeLabel(NSRect frame, NSString *text);
-static NSButton *gDisplayChecks[5];
+static NSButton *gDisplayChecks[6];
+static NSString *const kDisplayShowC4 = @"DisplayShowC4";
 static NSButton *gOverlayToggleButton = nil;
 static NSButton *gOverlayHotkeyButton = nil;
 static NSTextField *gOverlayHotkeyStatus = nil;
@@ -217,6 +218,7 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
 - (void)toggleConsole:(id)sender;
 - (void)appearanceChanged:(id)sender;
 - (void)displayDelayChanged:(id)sender;
+- (void)displayC4Changed:(id)sender;
 - (void)resetAppearance:(id)sender;
 - (void)toggleOverlay:(id)sender;
 - (void)recordOverlayHotkey:(id)sender;
@@ -259,6 +261,9 @@ static NSWindowCollectionBehavior ov_floating_collection_behavior(void) {
   [defaults setObject:colors forKey:kPlayerColors];
 }
 
+- (void)displayC4Changed:(id)sender {
+  [NSUserDefaults.standardUserDefaults setBool:gDisplayChecks[5].state == NSControlStateValueOn forKey:kDisplayShowC4];
+}
 - (void)displayDelayChanged:(id)sender {
   NSInteger delay = lround(gDisplayDelay.doubleValue);
   gDisplayDelay.integerValue = delay;
@@ -451,13 +456,22 @@ static void ov_console_create(void) {
   gConsole.collectionBehavior = ov_floating_collection_behavior();
   NSArray<NSString *> *titles = @[@"人物方框", @"血条", @"骨骼", @"人物名称与状态", @"队友"];
   for (NSUInteger i = 0; i < titles.count; ++i) {
-    NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20, 692 - i * 34, 400, 26)];
+    NSButton *check = [[OvButton alloc] initWithFrame:NSMakeRect(20, 692 - i * 34, i == 4 ? 180 : 400, 26)];
     [check setButtonType:NSButtonTypeSwitch];
     check.title = titles[i];
     check.state = NSControlStateValueOn;
     [gConsole.contentView addSubview:check];
     gDisplayChecks[i] = check;
   }
+  NSButton *showC4 = [[OvButton alloc] initWithFrame:NSMakeRect(230, 556, 190, 26)];
+  [showC4 setButtonType:NSButtonTypeSwitch];
+  showC4.title = @"携带 C4";
+  id savedC4 = [NSUserDefaults.standardUserDefaults objectForKey:kDisplayShowC4];
+  showC4.state = !savedC4 || [savedC4 boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+  showC4.target = gController;
+  showC4.action = @selector(displayC4Changed:);
+  gDisplayChecks[5] = showC4;
+  [gConsole.contentView addSubview:showC4];
   [gConsole.contentView addSubview:makeLabel(NSMakeRect(20, 522, 400, 24), @"骨骼世界视角")];
   NSScrollView *playersScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 414, 400, 100)];
   playersScroll.hasVerticalScroller = YES;
@@ -642,7 +656,7 @@ int ov_controls_enable(int enabled) {
 
 unsigned int ov_controls_flags(void) {
   unsigned int flags = 0;
-  for (unsigned int i = 0; i < 5; ++i)
+  for (unsigned int i = 0; i < 6; ++i)
     if (!gConsole || gDisplayChecks[i].state == NSControlStateValueOn) flags |= 1u << i;
   return flags;
 }
@@ -1435,4 +1449,22 @@ void ov_overlay_present(void) {
   gOverlayView.layer.contentsScale = gScale;
   [CATransaction flush];
   CGImageRelease(image);
+}
+
+int ov_controls_c4_self_test(void) {
+  ov_console_create();
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  id previous = [defaults objectForKey:kDisplayShowC4];
+  NSControlStateValue original = gDisplayChecks[5].state;
+  BOOL passed = !NSIntersectsRect(gDisplayChecks[4].frame, gDisplayChecks[5].frame);
+  for (int enabled = 0; enabled <= 1; ++enabled) {
+    gDisplayChecks[5].state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [gController displayC4Changed:nil];
+    passed = passed && (((ov_controls_flags() & 32) != 0) == enabled) &&
+        ([defaults boolForKey:kDisplayShowC4] == enabled);
+  }
+  if (previous) [defaults setObject:previous forKey:kDisplayShowC4];
+  else [defaults removeObjectForKey:kDisplayShowC4];
+  gDisplayChecks[5].state = original;
+  return passed ? 1 : 0;
 }

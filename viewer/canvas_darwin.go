@@ -39,6 +39,7 @@ uint32_t ov_geforce_window_id(void);
 int ov_geforce_frontmost(void);
 int ov_controls_enable(int enabled);
 unsigned int ov_controls_flags(void);
+int ov_controls_c4_self_test(void);
 int ov_controls_overlay_hidden(void);
 int ov_controls_delay_ms(void);
 uint32_t ov_controls_color(int index);
@@ -289,6 +290,14 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 	controlsHint = "⌘P = 显示控制台"
 	C.ov_init()
 	C.ov_launcher_create(cstr(o.server), cstr(o.room), cstr(o.key))
+
+	if o.controlsTest {
+		if C.ov_controls_c4_self_test() != 1 {
+			return nil, fmt.Errorf("native C4 display controls self-test failed")
+		}
+		fmt.Println("C4 display controls self-test passed")
+		return nil, nil
+	}
 
 	if o.uiTest {
 		fmt.Printf("fields: server=%q room=%q key=%q\n", launcherGet(0), launcherGet(1), launcherGet(2))
@@ -545,7 +554,7 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 			sc.delayMS = int(C.ov_controls_delay_ms())
 			flags := uint32(C.ov_controls_flags())
 			sc.display = displaySettings{Boxes: flags&1 != 0, Health: flags&2 != 0,
-				Skeleton: flags&4 != 0, Names: flags&8 != 0, Teammates: flags&16 != 0}
+				Skeleton: flags&4 != 0, Names: flags&8 != 0, Teammates: flags&16 != 0, ShowC4: flags&32 != 0}
 			sc.palette = playerPalette{
 				T:         colorFromRGB(uint32(C.ov_controls_color(0))),
 				CT:        colorFromRGB(uint32(C.ov_controls_color(1))),

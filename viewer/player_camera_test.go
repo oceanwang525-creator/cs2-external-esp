@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"image/color"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -92,5 +94,44 @@ func TestTeammatesUseSelectedViewpoint(t *testing.T) {
 	s.draw(c)
 	if c.rectangles != 8 {
 		t.Fatalf("expected A and D, B's two opponents, got %d rectangles", c.rectangles)
+	}
+}
+
+type labelCanvas struct {
+	countingCanvas
+	labels []string
+}
+
+func (c *labelCanvas) Text(_, _ float32, text string, _ color.RGBA) {
+	c.labels = append(c.labels, text)
+}
+
+func TestC4DisplaySwitch(t *testing.T) {
+	s := newScene(&Relay{}, options{})
+	p := &Player{Health: 100, Name: "player", Flags: playerHasC4 | playerScoped | playerReloading,
+		BoneMask: 1 << 7, Bones: []Vec3{{100, 0, 20}}}
+	m := BuildViewMatrix(Vec3{}, Vec2{}, 90, 16.0/9, fovSourceHorPlus)
+	for _, enabled := range []bool{true, false, true} {
+		s.display.ShowC4 = enabled
+		c := &labelCanvas{}
+		s.drawPlayer(c, m, 1920, 1080, p, false)
+		flags := "SR"
+		if enabled {
+			flags = "SC4R"
+		}
+		if !reflect.DeepEqual(c.labels, []string{"player", flags}) {
+			t.Fatalf("C4 display=%v labels=%v", enabled, c.labels)
+		}
+	}
+	for _, enabled := range []bool{true, false} {
+		cfg := defaultViewerAppearance()
+		cfg.ShowC4 = enabled
+		raw, err := json.Marshal(cfg)
+		if err != nil || decodeViewerAppearance(raw).ShowC4 != enabled {
+			t.Fatal("C4 preference did not round-trip")
+		}
+	}
+	if !decodeViewerAppearance([]byte(`{"overlay_opacity":75}`)).ShowC4 {
+		t.Fatal("legacy preferences must retain C4 display by default")
 	}
 }

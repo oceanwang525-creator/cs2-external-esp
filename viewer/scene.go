@@ -53,10 +53,11 @@ type displaySettings struct {
 	Skeleton  bool
 	Names     bool
 	Teammates bool
+	ShowC4    bool
 }
 
 func defaultDisplaySettings() displaySettings {
-	return displaySettings{Boxes: true, Health: true, Skeleton: true, Names: true, Teammates: true}
+	return displaySettings{Boxes: true, Health: true, Skeleton: true, Names: true, Teammates: true, ShowC4: true}
 }
 
 type playerPalette struct {
@@ -333,7 +334,7 @@ func (s *scene) drawPlayer(c canvas, m [16]float32, w, h float32, p *Player, mat
 	if p.Defusing() {
 		flags += "D"
 	}
-	if p.HasC4() {
+	if s.display.ShowC4 && p.HasC4() {
 		flags += "C4"
 	}
 	if p.Reloading() {

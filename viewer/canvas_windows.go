@@ -739,7 +739,7 @@ func findGameWindow() uintptr {
 
 func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	defer func() {
-		if runErr != nil {
+		if runErr != nil && !o.controlsTest {
 			title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer")
 			message, _ := windows.UTF16PtrFromString(runErr.Error())
 			user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
@@ -760,6 +760,9 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 		return nil, err
 	}
 	defer controls.Close()
+	if o.controlsTest {
+		return nil, controls.c4ControlsSelfTest()
+	}
 	desktop := newVirtualDesktopManager()
 	defer desktop.Close()
 	cw.desktop, controls.desktop = desktop, desktop

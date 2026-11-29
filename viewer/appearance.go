@@ -11,13 +11,14 @@ import (
 type viewerAppearance struct {
 	OverlayOpacity int      `json:"overlay_opacity"`
 	PanelOpacity   int      `json:"panel_opacity"`
+	ShowC4         bool     `json:"show_c4"`
 	Colors         []string `json:"colors"`
 }
 
 func defaultViewerAppearance() viewerAppearance {
 	p := defaultPlayerPalette()
 	colors := []color.RGBA{p.T, p.CT, p.Health, p.HealthLow, p.Name}
-	a := viewerAppearance{OverlayOpacity: 100, PanelOpacity: 100}
+	a := viewerAppearance{OverlayOpacity: 100, PanelOpacity: 100, ShowC4: true}
 	for _, c := range colors {
 		a.Colors = append(a.Colors, fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B))
 	}

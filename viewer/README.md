@@ -11,7 +11,7 @@ can follow the native GeForce NOW client or a manually selected window.
 The host is the C++ application (`cs2-external-esp.exe`, Host tab). This binary
 is the viewer.
 
-## Run (Windows, GeForce NOW viewer 0.6.5)
+## Run (Windows, GeForce NOW viewer 0.6.9)
 
 Build for Windows 10/11 x64 with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0`.
 The native GeForce NOW application is the automatic overlay target.
@@ -21,7 +21,8 @@ The native GeForce NOW application is the automatic overlay target.
 3. Automatic GeForce NOW detection is enabled by default. The mapping session
    waits while its target is missing, minimized or on another virtual desktop.
 4. **Ctrl+P** opens display controls. Choose the camera player in the persistent
-   list, toggle boxes/health/skeleton/names/teammates, set opacity and edit RGB colors.
+   list, toggle boxes/health/skeleton/names/teammates and **携带 C4**, set opacity
+   and edit RGB colors.
 5. **F8** cycles camera players. **F9** restores the launcher. **End** exits.
 
 The minimized launcher remains available in the Windows taskbar. Restoring it
@@ -36,6 +37,10 @@ The overlay follows the target client rectangle and centered aspect-fit stream.
 Choose an explicit aspect ratio or top inset when the stream uses different
 cropping. Changes to target and ratio settings apply on **Start overlay**.
 Uncheck automatic targeting to use the manual window list and **Refresh**.
+
+The **携带 C4** checkbox controls the carrier status beside player names. It is
+enabled by default, applies immediately and saves its setting on both platforms.
+Player status labels also require **人物名称与状态** to be enabled.
 
 Appearance is saved to `%APPDATA%\cs2-remote-viewer\appearance.json`.
 The existing connection settings continue to use `config.json` in that folder.
