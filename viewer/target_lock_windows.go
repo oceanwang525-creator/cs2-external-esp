@@ -111,6 +111,9 @@ func newLockSettingsWindow(owner *controlsWindow) (*lockSettingsWindow, error) {
 	c.Layout()
 	c.Populate(c.settings)
 	c.SetStatus("更改后点击应用。参数保存在本机，启动时锁定保持关闭。")
+	if !owner.lockToggleAvailable(c.settings.ToggleKey) {
+		c.SetStatus("锁定总开关键与查看端快捷键冲突，请重新选择。")
+	}
 	return c, nil
 }
 
@@ -161,6 +164,10 @@ func (c *lockSettingsWindow) Apply() {
 	cfg, err := parseTargetLockValues(c.Values())
 	if err != nil {
 		c.SetStatus(err.Error())
+		return
+	}
+	if !c.owner.lockToggleAvailable(cfg.ToggleKey) {
+		c.SetStatus("锁定总开关键与查看端快捷键冲突，请选择其他按键。")
 		return
 	}
 	c.settings = cfg
@@ -252,6 +259,20 @@ func (c *controlsWindow) lockControlsSelfTest() error {
 			return fmt.Errorf("native activation choice failed: %s", choice.Value)
 		}
 	}
+	for _, choice := range lockToggleChoices {
+		cfg.ToggleKey = choice.Value
+		c.lockPanel.Populate(cfg)
+		candidate, err := parseTargetLockValues(c.lockPanel.Values())
+		if err != nil || candidate != cfg {
+			return fmt.Errorf("native lock toggle choice failed: %s", choice.Value)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		c.SetLockEnabled(i%2 == 0)
+		if c.TargetLockSettings().Enabled != (i%2 == 0) {
+			return fmt.Errorf("native lock toggle did not update the master checkbox")
+		}
+	}
 	c.lockPanel.Populate(defaultTargetLockSettings())
 	raw, _ := json.Marshal(got)
 	fmt.Printf("lock controls self-test passed: %s\n", raw)
@@ -309,4 +330,23 @@ func (c *lockSettingsWindow) Layout() {
 		title = "收起更多设置 ▴"
 	}
 	setNativeText(c.moreButton, title)
+}
+
+func (c *controlsWindow) lockToggleAvailable(binding string) bool {
+	code := lockToggleKeyCode(binding)
+	if code == 0 {
+		return true
+	}
+	return code != vkF8 && code != vkF9 && code != 0x7b &&
+		!(c.hotkey.Modifiers == 0 && c.hotkey.Key == code)
+}
+
+func lockToggleModifiersClear() bool {
+	for _, key := range []uintptr{0x10, 0x11, 0x12, 0x5b, 0x5c} {
+		down, _, _ := pGetAsyncKeyState.Call(key)
+		if down&0x8000 != 0 {
+			return false
+		}
+	}
+	return true
 }

@@ -50,6 +50,12 @@ int ov_lock_controls_layout_test(void);
 void ov_lock_disable(void);
 int ov_lock_held(int binding);
 int ov_lock_stop_held(void);
+void ov_lock_toggle_set(int key);
+int ov_lock_toggle_held(int key);
+int ov_lock_toggle_ready(void);
+int ov_lock_toggle_available(int key);
+int ov_lock_toggle_supported(int key);
+void ov_lock_toggle(void);
 int ov_lock_window_focused(uint32_t windowID);
 unsigned int ov_controls_flags(void);
 int ov_controls_overlay_hidden(void);
@@ -300,6 +306,7 @@ func largestWindow() int {
 }
 
 func macSetLockSettings(cfg targetLockSettings) {
+	C.ov_lock_toggle_set(C.int(lockToggleKeyCode(cfg.ToggleKey)))
 	raw, _ := json.Marshal(cfg.values())
 	text := cstr(string(raw))
 	C.ov_lock_settings_set(text)
@@ -329,6 +336,12 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 	freeCString(fieldText)
 	freeCString(valueText)
 	freeCString(defaultText)
+	C.ov_lock_toggle_set(C.int(lockToggleKeyCode(lockSettings.ToggleKey)))
+	if C.ov_lock_toggle_available(C.int(lockToggleKeyCode(lockSettings.ToggleKey))) == 0 {
+		text := cstr("锁定总开关键与映射总开关键冲突，请重新选择。")
+		C.ov_lock_feedback(text)
+		freeCString(text)
+	}
 	if o.controlsTest {
 		test := defaultTargetLockSettings()
 		test.FOV = 9
@@ -351,7 +364,25 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 				return nil, fmt.Errorf("native activation choice failed: %s", choice.Value)
 			}
 		}
+		for _, choice := range lockToggleChoices {
+			test.ToggleKey = choice.Value
+			macSetLockSettings(test)
+			candidate, err := macLockValues()
+			if err != nil || candidate != test || C.ov_lock_toggle_supported(C.int(lockToggleKeyCode(choice.Value))) == 0 {
+				return nil, fmt.Errorf("native lock toggle choice failed: %s", choice.Value)
+			}
+		}
 		macSetLockSettings(defaultTargetLockSettings())
+		C.ov_lock_toggle()
+		got, err = macLockValues()
+		if err != nil || !got.Enabled || C.ov_lock_enabled() == 0 {
+			return nil, fmt.Errorf("native lock toggle did not enable both checkboxes")
+		}
+		C.ov_lock_disable()
+		got, err = macLockValues()
+		if err != nil || got.Enabled || C.ov_lock_enabled() != 0 {
+			return nil, fmt.Errorf("native lock stop did not disable both checkboxes")
+		}
 		if o.dump != "" {
 			path := cstr(o.dump)
 			ok := C.ov_lock_controls_dump(path)
@@ -428,6 +459,7 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 	lastControlPlayersCheck := time.Time{}
 	geforceID := uint32(0)
 	lastGeForceCheck := time.Time{}
+	var lockToggle lockToggleState
 
 	for {
 		if ctx.Err() != nil {
@@ -449,6 +481,9 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		if C.ov_lock_take_apply() != 0 {
 			candidate, err := macLockValues()
 			message := "参数已应用并保存。F12 可立即关闭锁定。"
+			if err == nil && C.ov_lock_toggle_available(C.int(lockToggleKeyCode(candidate.ToggleKey))) == 0 {
+				err = fmt.Errorf("锁定总开关键与映射总开关键冲突，请选择其他按键。")
+			}
 			if err == nil {
 				lockSettings = candidate
 				macSetLockSettings(lockSettings)
@@ -461,6 +496,11 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 			text := cstr(message)
 			C.ov_lock_feedback(text)
 			freeCString(text)
+		}
+		toggleCode := C.int(lockToggleKeyCode(lockSettings.ToggleKey))
+		toggleReady := started && C.ov_lock_toggle_ready() != 0 && C.ov_lock_toggle_available(toggleCode) != 0
+		if lockToggle.pressed(lockSettings.ToggleKey, C.ov_lock_toggle_held(toggleCode) != 0, toggleReady) {
+			C.ov_lock_toggle()
 		}
 		if C.ov_lock_stop_held() != 0 {
 			C.ov_lock_disable()

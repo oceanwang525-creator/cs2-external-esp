@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type lockChoice struct {
@@ -26,10 +27,45 @@ var lockActivationChoices = []lockChoice{
 }
 var lockBoneChoices = []lockChoice{{"head", "头部"}, {"neck", "颈部"}, {"chest", "胸部"}}
 
-const lockBasicFieldCount = 7
+var lockToggleChoices = makeLockToggleChoices()
+
+func makeLockToggleChoices() []lockChoice {
+	choices := []lockChoice{{"none", "不使用快捷键"}}
+	for i := 1; i <= 11; i++ {
+		choices = append(choices, lockChoice{"f" + strconv.Itoa(i), "F" + strconv.Itoa(i)})
+	}
+	for _, key := range "abcdefghijklmnopqrstuvwxyz0123456789" {
+		choices = append(choices, lockChoice{string(key), strings.ToUpper(string(key))})
+	}
+	return append(choices, lockChoice{"middle", "鼠标中键"}, lockChoice{"side1", "鼠标侧键 1"}, lockChoice{"side2", "鼠标侧键 2"})
+}
+
+// Virtual-key codes are also the bridge's portable input identifiers.
+func lockToggleKeyCode(key string) uint32 {
+	switch key {
+	case "middle":
+		return 0x04
+	case "side1":
+		return 0x05
+	case "side2":
+		return 0x06
+	}
+	if len(key) == 1 {
+		return uint32(strings.ToUpper(key)[0])
+	}
+	if strings.HasPrefix(key, "f") {
+		if number, err := strconv.Atoi(key[1:]); err == nil && number >= 1 && number <= 11 {
+			return uint32(0x6f + number)
+		}
+	}
+	return 0
+}
+
+const lockBasicFieldCount = 8
 
 var lockFields = []lockField{
 	{Key: "enabled", Label: "启用目标锁定（F12 停止）", Kind: "bool"},
+	{Key: "toggle_key", Label: "锁定总开关键（按一下切换）", Kind: "choice", Choices: lockToggleChoices},
 	{Key: "activation", Label: "按住触发键", Kind: "choice", Choices: lockActivationChoices},
 	{Key: "fov", Label: "锁定范围（1–30°）", Kind: "number"},
 	{Key: "show_range", Label: "显示锁定范围圈", Kind: "bool"},
@@ -50,7 +86,7 @@ var lockFields = []lockField{
 }
 
 func defaultTargetLockSettings() targetLockSettings {
-	return targetLockSettings{Sensitivity: 2.5, FOV: 5, Activation: "right", Bone: "head", KeepTarget: true,
+	return targetLockSettings{Sensitivity: 2.5, FOV: 5, Activation: "right", ToggleKey: "f7", Bone: "head", KeepTarget: true,
 		SmoothMS: 120, MaxStep: 24, StaleMS: 150, Yaw: 0.022, Pitch: 0.022,
 		ShowRange: true, ShowTarget: true, ShowStatus: true, RangeColor: "#64D8FF", RangeOpacity: 75, LineWidth: 2}
 }
@@ -75,6 +111,9 @@ func (s targetLockSettings) validate() error {
 	}
 	if !lockChoiceValid(s.Activation, lockActivationChoices) || !lockChoiceValid(s.Bone, lockBoneChoices) {
 		return fmt.Errorf("请选择有效的触发键和瞄准部位")
+	}
+	if !lockChoiceValid(s.ToggleKey, lockToggleChoices) {
+		return fmt.Errorf("请选择有效的锁定总开关键")
 	}
 	if _, err := parseRGB(s.RangeColor); err != nil {
 		return fmt.Errorf("范围圈颜色需要使用 #RRGGBB 格式")

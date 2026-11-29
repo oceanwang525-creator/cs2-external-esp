@@ -39,7 +39,9 @@ static NSDictionary<NSString *, NSString *> *gLockAppliedValues = nil;
 static NSDictionary<NSString *, NSString *> *gLockDefaultValues = nil;
 static BOOL gLockApply = NO;
 static BOOL gLockExpanded = NO;
-static NSUInteger gLockBasicCount = 7;
+static NSUInteger gLockBasicCount = 8;
+static int gLockToggleKey = 0;
+static int ov_lock_key_code(int key);
 static NSButton *gLockMoreButton = nil;
 static NSButton *gLockApplyButton = nil;
 static NSButton *gLockResetButton = nil;
@@ -432,6 +434,10 @@ static BOOL ov_register_overlay_hotkey(UInt32 code, UInt32 modifiers) {
 }
 
 static BOOL ov_bind_overlay_hotkey(UInt32 code, UInt32 modifiers, NSString *title) {
+  if (gLockToggleKey != 0 && modifiers == 0 && ov_lock_key_code(gLockToggleKey) == (int)code) {
+    gOverlayHotkeyStatus.stringValue = @"该按键已用于锁定总开关，请选择其他按键。";
+    return NO;
+  }
   if (code == kVK_ANSI_P && modifiers == cmdKey) {
     gOverlayHotkeyStatus.stringValue = @"⌘P 用于控制台，请选择其他按键。";
     return NO;
@@ -1715,4 +1721,46 @@ int ov_lock_controls_layout_test(void) {
   gLockExpanded = NO;
   ov_layout_lock_settings();
   return 1;
+}
+
+// Shared Go settings use virtual-key identifiers. Convert keyboard identifiers
+// to Carbon hardware key codes before querying physical key state.
+static int ov_lock_key_code(int key) {
+  const int letters[] = {kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E,
+      kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K,
+      kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q,
+      kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W,
+      kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z};
+  const int digits[] = {kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+      kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9};
+  const int functions[] = {kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+      kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11};
+  if (key >= 'A' && key <= 'Z') return letters[key - 'A'];
+  if (key >= '0' && key <= '9') return digits[key - '0'];
+  if (key >= 0x70 && key <= 0x7a) return functions[key - 0x70];
+  return -1;
+}
+
+void ov_lock_toggle_set(int key) { gLockToggleKey = key; }
+int ov_lock_toggle_supported(int key) {
+  return key == 0 || (key >= 4 && key <= 6) || ov_lock_key_code(key) >= 0;
+}
+int ov_lock_toggle_available(int key) {
+  int code = ov_lock_key_code(key);
+  return code < 0 || gOverlayKeyModifiers != 0 || code != (int)gOverlayKeyCode;
+}
+int ov_lock_toggle_held(int key) {
+  if (key >= 4 && key <= 6)
+    return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, key - 2);
+  int code = ov_lock_key_code(key);
+  return code >= 0 && CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, code);
+}
+int ov_lock_toggle_ready(void) {
+  CGEventFlags modifiers = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
+  return !gConsole.isVisible && !gLockPanel.isVisible && !gLauncher.isVisible &&
+      !(modifiers & (kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift | kCGEventFlagMaskCommand));
+}
+void ov_lock_toggle(void) {
+  gTargetLock.state = gTargetLock.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
+  ((NSButton *)gLockControls[@"enabled"]).state = gTargetLock.state;
 }

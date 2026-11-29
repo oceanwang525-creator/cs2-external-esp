@@ -837,6 +837,7 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 	}
 	start, lastLog, lastStatus := time.Now(), time.Now(), time.Time{}
 	lastRoster := time.Time{}
+	var lockToggle lockToggleState
 	var lastRender renderKey
 	haveRender := false
 	for ctx.Err() == nil && !overlayQuit.Load() {
@@ -844,6 +845,18 @@ func runUI(ctx context.Context, o options) (result *Relay, runErr error) {
 			break
 		}
 		cw.Pump()
+		cfg := controls.TargetLockSettings()
+		var toggleHeld bool
+		if code := lockToggleKeyCode(cfg.ToggleKey); code != 0 {
+			held, _, _ := pGetAsyncKeyState.Call(uintptr(code))
+			toggleHeld = held&0x8000 != 0
+		}
+		toggleReady := started && !cw.Visible() && !controls.visible && !controls.lockPanel.visible &&
+			controls.lockToggleAvailable(cfg.ToggleKey) && lockToggleModifiersClear()
+		if lockToggle.pressed(cfg.ToggleKey, toggleHeld, toggleReady) {
+			controls.SetLockEnabled(!cfg.Enabled)
+			controls.UpdateLockSummary()
+		}
 		stop, _, _ := pGetAsyncKeyState.Call(0x7b) // F12
 		if stop&0x8000 != 0 || !started {
 			controls.SetLockEnabled(false)

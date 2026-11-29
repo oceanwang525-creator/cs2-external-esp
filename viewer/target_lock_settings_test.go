@@ -30,7 +30,7 @@ func TestTargetLockSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("persisted settings did not preserve controls or disarm: %+v", loaded)
 	}
 	legacy := decodeTargetLockSettings([]byte(`{"fov":8,"sensitivity":3,"enabled":true}`))
-	if legacy.Enabled || legacy.FOV != 8 || legacy.Sensitivity != 3 || legacy.MaxStep != 24 || legacy.Activation != "right" {
+	if legacy.Enabled || legacy.FOV != 8 || legacy.Sensitivity != 3 || legacy.MaxStep != 24 || legacy.Activation != "right" || legacy.ToggleKey != "f7" {
 		t.Fatal(legacy)
 	}
 	for _, raw := range []string{`invalid`, `{"fov":999}`, `{"range_color":"invalid"}`} {
@@ -42,7 +42,7 @@ func TestTargetLockSettingsRoundTrip(t *testing.T) {
 
 func TestTargetLockSettingsRejectInvalidEdits(t *testing.T) {
 	for key, value := range map[string]string{"fov": "31", "sensitivity": "NaN", "smooth_ms": "-1", "max_step": "2.5", "deadzone": "3",
-		"stale_ms": "49", "yaw": "0", "pitch": "2", "activation": "unsupported", "bone": "unsupported", "range_color": "invalid",
+		"stale_ms": "49", "yaw": "0", "pitch": "2", "activation": "unsupported", "toggle_key": "unsupported", "bone": "unsupported", "range_color": "invalid",
 		"range_opacity": "101", "line_width": "0", "show_range": "invalid"} {
 		t.Run(key, func(t *testing.T) {
 			values := defaultTargetLockSettings().values()
@@ -206,7 +206,7 @@ func TestTargetLockActivationChoices(t *testing.T) {
 	for _, field := range lockFields[:lockBasicFieldCount] {
 		basic[field.Key] = true
 	}
-	if !basic["activation"] || !basic["show_range"] {
+	if !basic["activation"] || !basic["toggle_key"] || !basic["show_range"] {
 		t.Fatal("basic controls must expose the activation key and range toggle")
 	}
 	for i, choice := range lockActivationChoices {

@@ -90,6 +90,10 @@ func (c *controlsWindow) applyOverlayHotkey() {
 		setNativeText(c.status, "请选择其他快捷键。F8、F9、End 和 Ctrl+P 已用于查看端。")
 		return
 	}
+	if hotkey.Modifiers == 0 && hotkey.Key == lockToggleKeyCode(c.TargetLockSettings().ToggleKey) {
+		setNativeText(c.status, "该按键已用于锁定总开关，请选择其他按键。")
+		return
+	}
 	if err := c.registerOverlayHotkey(hotkey); err != nil {
 		setNativeText(c.status, "该快捷键被占用或不可用，请重新绑定。")
 		return

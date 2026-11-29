@@ -11,6 +11,7 @@ type targetLockSettings struct {
 	Sensitivity  float64 `json:"sensitivity"`
 	FOV          float64 `json:"fov"`
 	Activation   string  `json:"activation"`
+	ToggleKey    string  `json:"toggle_key"`
 	Bone         string  `json:"bone"`
 	KeepTarget   bool    `json:"keep_target"`
 	SmoothMS     float64 `json:"smooth_ms"`

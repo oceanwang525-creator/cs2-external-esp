@@ -54,3 +54,25 @@ func TestOverlayHotkeyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestLockToggleHotkeyConflicts(t *testing.T) {
+	c := &controlsWindow{hotkey: overlayHotkeySetting{Key: 0x75}}
+	for _, key := range []string{"none", "f7", "f10", "a", "side1"} {
+		if !c.lockToggleAvailable(key) {
+			t.Fatalf("available toggle key rejected: %s", key)
+		}
+	}
+	for _, key := range []string{"f6", "f8", "f9"} {
+		if c.lockToggleAvailable(key) {
+			t.Fatalf("conflicting key accepted: %s", key)
+		}
+	}
+	c.hotkey = overlayHotkeySetting{Key: 0x76}
+	if c.lockToggleAvailable("f7") {
+		t.Fatal("custom overlay binding conflict ignored")
+	}
+	c.hotkey.Modifiers = modControl
+	if !c.lockToggleAvailable("f7") {
+		t.Fatal("modified overlay binding blocks plain F7")
+	}
+}

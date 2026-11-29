@@ -105,7 +105,7 @@ report = {
     "platform": system,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
     "tests": "Viewer tests and go vet passed before this packaging step",
-    "packaged_self_test": "native lock controls and window-follow" if system == "Darwin" else "native lock controls and mouse-probe zero-input self-test and permission check",
+    "packaged_self_test": "native lock controls, toggle bindings and window-follow" if system == "Darwin" else "native lock controls, toggle bindings and mouse-probe zero-input self-test and permission check",
     "remaining_validation": [
         "Physical Windows/macOS desktop mouse movement and hold-key behavior",
         "Live host-to-viewer target lock and sensitivity calibration",
