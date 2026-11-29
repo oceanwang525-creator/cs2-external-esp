@@ -11,7 +11,9 @@ can follow the native GeForce NOW client or a manually selected window.
 The host is the C++ application (`cs2-external-esp.exe`, Host tab). This binary
 is the viewer.
 
-## 0.6.7 测试版目标锁定与范围圈
+## 0.6.8 测试版目标锁定与范围圈
+
+修复 macOS 焦点检查把 GeForce NOW 顶部工具栏误认为游戏窗口的问题。焦点检查会识别工具栏后方的映射窗口，并支持全屏高层窗口。回归自测覆盖 44 px 工具栏、普通窗口、高层窗口、前方其他游戏尺寸窗口和切换应用等情况。当前版本仍需验证 GeForce NOW 实际接受鼠标输入及锁定效果。
 
 默认面板显示启用开关、锁定总开关键、触发按键、范围、范围圈开关、瞄准部位、灵敏度和目标保持。其他参数收在默认折叠的「更多设置」中。默认锁定总开关键为 F7，按一下启用、再按一下关闭。启用后按住鼠标右键触发，可在面板选择其他按键并保存，松开即停止。
 
@@ -52,7 +54,7 @@ Windows viewer 通过 SendInput 输出，ZIP 附带独立 Windows Mouse Probe。
 
 macOS 安装包为 ad-hoc 签名且未经公证，Windows 程序未签名。DMG 附带的独立 CoreHID Lab（macOS 15+）仍需 Apple 批准的虚拟设备 entitlement、匹配描述文件与签名才能注册真实设备。Windows VHF 驱动仍在研究阶段。验证报告与 SHA256 清单随 Release 提供。
 
-## Run (Windows, GeForce NOW viewer 0.6.7)
+## Run (Windows, GeForce NOW viewer 0.6.8)
 
 Build for Windows 10/11 x64 with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0`.
 The native GeForce NOW application is the automatic overlay target.

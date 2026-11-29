@@ -57,6 +57,7 @@ int ov_lock_toggle_available(int key);
 int ov_lock_toggle_supported(int key);
 void ov_lock_toggle(void);
 int ov_lock_window_focused(uint32_t windowID);
+int ov_lock_focus_self_test(void);
 unsigned int ov_controls_flags(void);
 int ov_controls_overlay_hidden(void);
 int ov_controls_delay_ms(void);
@@ -343,6 +344,9 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		freeCString(text)
 	}
 	if o.controlsTest {
+		if C.ov_lock_focus_self_test() != 1 {
+			return nil, fmt.Errorf("native lock window focus filtering failed")
+		}
 		test := defaultTargetLockSettings()
 		test.FOV = 9
 		test.Activation = "alt"

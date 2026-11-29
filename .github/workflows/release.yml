@@ -103,7 +103,8 @@ jobs:
           echo "# Changelog" > CHANGELOG.md
           echo "" >> CHANGELOG.md
           echo "Viewer tests ran on Windows x64 and macOS arm64. Relay integration and C++ protocol/camera/endpoint tests passed for this commit." >> CHANGELOG.md
-          echo "新增可修改的锁定总开关键，默认 F7，按一次启用、再按一次关闭，支持字母、数字、功能键及鼠标中键/侧键，也可禁用快捷键。长按去重，编辑面板内和组合键期间跳过触发，冲突按键显示提示。启用后按住触发键执行锁定，F12 立即关闭。目标锁定面板默认仅显示常用项，其余参数收进「更多设置」。触发按键可选择鼠标左右中键、侧键 1/2、Alt / Option、Shift、Ctrl / Control 或空格并保存。支持头/颈/胸部位、目标保持或每帧最近、灵敏度、半径、平滑、位移上限、死区、过期时间和水平/垂直系数。点击应用保存到本机，启动默认关闭，F12 立即停止。" >> CHANGELOG.md
+          echo "本次修复 macOS 焦点检查：GeForce NOW 的 44 px 顶部工具栏排在流窗口前面时，旧检查持续报告失焦。修复后识别工具栏后方的映射窗口，并支持全屏高层窗口。新增零输入回归自测覆盖工具栏、普通/高层窗口、其他前方窗口、错误窗口与切换应用。实际 GeForce NOW 鼠标接受及锁定效果仍待实机复测。" >> CHANGELOG.md
+          echo "可修改的锁定总开关键，默认 F7，按一次启用、再按一次关闭，支持字母、数字、功能键及鼠标中键/侧键，也可禁用快捷键。长按去重，编辑面板内和组合键期间跳过触发，冲突按键显示提示。启用后按住触发键执行锁定，F12 立即关闭。目标锁定面板默认仅显示常用项，其余参数收进「更多设置」。触发按键可选择鼠标左右中键、侧键 1/2、Alt / Option、Shift、Ctrl / Control 或空格并保存。支持头/颈/胸部位、目标保持或每帧最近、灵敏度、半径、平滑、位移上限、死区、过期时间和水平/垂直系数。点击应用保存到本机，启动默认关闭，F12 立即停止。" >> CHANGELOG.md
           echo "Windows 使用 SendInput，macOS 使用 CGEvent。ZIP 附带 Windows 鼠标对照工具，DMG 附带独立 CoreHID Lab。范围圈、目标标记与状态文字可独立关闭，范围圈颜色、不透明度和线宽可配置，并适应开镜、画面比例与窗口尺寸。" >> CHANGELOG.md
           echo "自动测试使用模拟输入，覆盖开关键去重与禁用、改键和面板门控、配置兼容与校验、目标保持与切换、瞄准部位、平滑、死区、位移限制、超时、失焦、重复快照、输入错误与资源释放。多 FOV、宽高比和仰俯角测试核对范围圈与筛选角度。打包程序执行双平台原生面板控件往返与展开/折叠自测，macOS 另执行窗口跟随自测，鼠标工具执行无输入自检。" >> CHANGELOG.md
           echo "实机待验证：Windows/macOS 桌面移动和按键行为、实时 host-to-viewer 联动、灵敏度校准、GeForce NOW 接受输入及游戏内锁定、全屏和多显示器。历史 macOS CGEvent 探测未观察到明确镜头转动。目标筛选尚无逐玩家遮挡检测。" >> CHANGELOG.md

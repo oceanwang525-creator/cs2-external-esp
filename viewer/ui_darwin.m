@@ -1534,19 +1534,49 @@ int ov_lock_held(int binding) {
 }
 int ov_lock_stop_held(void) { return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kVK_F12); }
 
+static BOOL ov_lock_focus_matches(NSArray<NSDictionary *> *windows, pid_t front, uint32_t target) {
+  if (front <= 0 || target == 0) return NO;
+  for (NSDictionary *info in windows) {
+    if ([info[(id)kCGWindowOwnerPID] intValue] != front) continue;
+    if ([info[(id)kCGWindowNumber] unsignedIntValue] == target) return YES;
+    if ([info[(id)kCGWindowLayer] integerValue] == 0) {
+      // GFN puts a thin, separate toolbar above the streaming surface. Match
+      // the same minimum surface size used by automatic target selection.
+      CGRect bounds;
+      NSDictionary *value = info[(id)kCGWindowBounds];
+      if (!value || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)value, &bounds) ||
+          (bounds.size.width >= 320 && bounds.size.height >= 180)) return NO;
+    }
+  }
+  return NO;
+}
+
 int ov_lock_window_focused(uint32_t windowID) {
   if (!windowID || gConsole.isVisible || gLockPanel.isVisible || gLauncher.isVisible) return 0;
   pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
   CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
   if (!list) return 0;
-  BOOL found = NO;
-  for (NSDictionary *info in (__bridge NSArray *)list) {
-    if ([info[(id)kCGWindowLayer] integerValue] != 0 || [info[(id)kCGWindowOwnerPID] intValue] != front) continue;
-    found = [info[(id)kCGWindowNumber] unsignedIntValue] == windowID;
-    break;
-  }
+  BOOL found = ov_lock_focus_matches((__bridge NSArray *)list, front, windowID);
   CFRelease(list);
   return found ? 1 : 0;
+}
+
+int ov_lock_focus_self_test(void) {
+  NSDictionary *raised = @{(id)kCGWindowNumber:@100, (id)kCGWindowOwnerPID:@42, (id)kCGWindowLayer:@3};
+  NSDictionary *normal = @{(id)kCGWindowNumber:@101, (id)kCGWindowOwnerPID:@42, (id)kCGWindowLayer:@0,
+      (id)kCGWindowBounds:CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(0, 0, 1470, 923)))};
+  NSDictionary *toolbar = @{(id)kCGWindowNumber:@103, (id)kCGWindowOwnerPID:@42, (id)kCGWindowLayer:@0,
+      (id)kCGWindowBounds:CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(0, 0, 1470, 44)))};
+  NSDictionary *other = @{(id)kCGWindowNumber:@102, (id)kCGWindowOwnerPID:@43, (id)kCGWindowLayer:@0};
+  return ov_lock_focus_matches(@[raised, normal], 42, 100) &&
+      ov_lock_focus_matches(@[toolbar, raised, normal], 42, 100) &&
+      ov_lock_focus_matches(@[toolbar, normal], 42, 101) &&
+      ov_lock_focus_matches(@[normal], 42, 101) &&
+      !ov_lock_focus_matches(@[normal, raised], 42, 100) &&
+      !ov_lock_focus_matches(@[raised, other], 43, 100) &&
+      !ov_lock_focus_matches(@[normal], 42, 100) &&
+      !ov_lock_focus_matches(@[normal], 0, 101) &&
+      !ov_lock_focus_matches(@[normal], 42, 0);
 }
 
 static void ov_populate_lock_settings(NSDictionary<NSString *, NSString *> *values) {
