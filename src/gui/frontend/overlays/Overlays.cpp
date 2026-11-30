@@ -2,6 +2,7 @@
 
 #include "updater/Updater.hpp"
 #include "gui/renderer/Renderer.hpp" // Circular dependency
+#include "gui/renderer/Fonts.hpp"
 #include "gui/frontend/menu/Menu.hpp" // Circular dependency
 #include "assets/fonts/WeaponIcons.h"
 
@@ -19,8 +20,8 @@ bool Overlays::InitImpl() {
     ImFontConfig cfg{};
     cfg.FontDataOwnedByAtlas = false;
 
-	this->font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 12.0f, &cfg);
-	this->font_alt = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\arial.ttf", 14.0f, &cfg);
+	this->font = fonts::LoadSystemFont(*io.Fonts, "C:\\Windows\\Fonts\\consola.ttf", 12.0f);
+	this->font_alt = fonts::LoadSystemFont(*io.Fonts, "C:\\Windows\\Fonts\\arial.ttf", 14.0f);
     this->font_icons = io.Fonts->AddFontFromMemoryTTF(weapon_icon_font, weapon_icon_font_len, 16.0f,  &cfg);
 	
 	ImFontConfig merge_icon_cfg{};

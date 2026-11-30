@@ -1,6 +1,7 @@
 #include "Esp.hpp"
 
 #include "gui/renderer/Renderer.hpp"
+#include "gui/renderer/Fonts.hpp"
 #include "assets/fonts/WeaponIcons.h"
 #include "assets/fonts/Icons.h"
 
@@ -18,7 +19,7 @@ bool Esp::InitImpl() {
 	ImFontConfig cfg{};
 	cfg.FontDataOwnedByAtlas = false;
 
-	this->font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 12.0f, &cfg);
+	this->font = fonts::LoadSystemFont(*io.Fonts, "C:\\Windows\\Fonts\\consola.ttf", 12.0f);
 
 	this->font_merged_icons = io.Fonts->AddFontFromMemoryTTF(
 		weapon_icon_font,

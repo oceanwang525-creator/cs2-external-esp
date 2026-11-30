@@ -32,24 +32,17 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v1
+      - name: Download verified Host build
+        uses: actions/download-artifact@v4
+        with:
+          name: host-Windows
+          path: verified-host
 
-      - name: Build solution
-        run: msbuild cs2-external-esp.sln /p:Configuration=Release
-
-      - name: Prepare artifacts
-        run: |
-          mkdir release
-          xcopy x64\Release\* release\ /E /I /Y
-          copy README.md release\README.md
-          copy LICENSE release\LICENSE
-          mkdir release\scripts
-          copy assets\themes\themes.sl release\scripts\themes.sl
-
-      - name: Archive artifacts
-        run: |
-          powershell Compress-Archive -Path release\* -DestinationPath release.zip
+      - name: Download verified YYB Mac Host
+        uses: actions/download-artifact@v4
+        with:
+          name: yyb-host-Darwin
+          path: verified-yyb-host
 
       - name: Download verified viewer builds
         uses: actions/download-artifact@v4
@@ -103,7 +96,8 @@ jobs:
           echo "# Changelog" > CHANGELOG.md
           echo "" >> CHANGELOG.md
           echo "Viewer tests ran on Windows x64 and macOS arm64. Relay integration and C++ protocol/camera/endpoint tests passed for this commit." >> CHANGELOG.md
-          echo "GeForce NOW gameplay alignment, fullscreen and multi-monitor runtime remain pending validation. Mac viewer is ad-hoc signed and Windows executables are unsigned." >> CHANGELOG.md
+          echo "Host process-memory and font fallback regression tests, Windows Host smoke tests, and Mac YYB launcher/package verification passed." >> CHANGELOG.md
+          echo "Tencent YYB gameplay data, overlay alignment, fullscreen and hotkeys remain pending runtime validation. GeForce NOW gameplay alignment, fullscreen and multi-monitor runtime remain pending validation. Mac viewer is ad-hoc signed and Windows executables are unsigned." >> CHANGELOG.md
           echo "" >> CHANGELOG.md
           echo "### 📋 Overview" >> CHANGELOG.md
           echo "" >> CHANGELOG.md
@@ -137,7 +131,8 @@ jobs:
           name: ${{ steps.tag.outputs.name }}
           body_path: CHANGELOG.md
           files: |
-            release.zip
+            verified-host/*
+            verified-yyb-host/*
             verified-viewers/*
           fail_on_unmatched_files: true
           prerelease: ${{ inputs.release_type == 'pre-release' }}

@@ -76,10 +76,14 @@ HWND pProcess::GetWindowHandleFromProcessId(DWORD ProcessId) {
 		if (!handle_)
 			return false;
 
-		EnumProcessModulesEx(this->handle_, modules, sizeof(modules), &_, LIST_MODULES_64BIT);
+		if (!EnumProcessModulesEx(this->handle_, modules, sizeof(modules), &_, LIST_MODULES_64BIT) || _ < sizeof(HMODULE)
+			|| !GetModuleInformation(this->handle_, modules[0], &module_info, sizeof(module_info)))
+		{
+			CloseHandle(handle_);
+			handle_ = nullptr;
+			return false;
+		}
 		base_client_.base = (uintptr_t)modules[0];
-
-		GetModuleInformation(this->handle_, modules[0], &module_info, sizeof(module_info));
 		base_client_.size = module_info.SizeOfImage;
 
 		hwnd_ = this->GetWindowHandleFromProcessId(pid_);
@@ -132,17 +136,22 @@ ProcessModule pProcess::GetModule(const char* lModule)
 	}
 
 	HANDLE handle_module = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid_);
+	if (handle_module == INVALID_HANDLE_VALUE)
+		return { 0, 0 };
 	MODULEENTRY32W module_entry_{};
 	module_entry_.dwSize = sizeof(MODULEENTRY32W);
 
-	do
+	if (Module32FirstW(handle_module, &module_entry_))
 	{
-		if (!wcscmp(module_entry_.szModule, wideModule.c_str()))
+		do
 		{
-			CloseHandle(handle_module);
-			return { (DWORD_PTR)module_entry_.modBaseAddr, module_entry_.dwSize };
-		}
-	} while (Module32NextW(handle_module, &module_entry_));
+			if (!wcscmp(module_entry_.szModule, wideModule.c_str()))
+			{
+				CloseHandle(handle_module);
+				return { (DWORD_PTR)module_entry_.modBaseAddr, module_entry_.dwSize };
+			}
+		} while (Module32NextW(handle_module, &module_entry_));
+	}
 
 	CloseHandle(handle_module);
 	return { 0, 0 };

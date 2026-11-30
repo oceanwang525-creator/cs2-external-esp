@@ -46,6 +46,7 @@ namespace
 		std::string token;
 
 		bool help = false;
+		bool probe_game = false;
 	};
 
 	bool StartsWith(const std::string& value, const char* prefix)
@@ -68,6 +69,8 @@ namespace
 
 			if (arg == "--help" || arg == "-h")
 				o.help = true;
+			else if (arg == "--probe-game")
+				o.probe_game = true;
 			else if (StartsWith(arg, "--mode="))
 				o.mode = ValueAfter(arg, "--mode=");
 			else if (arg == "--net-selftest")
@@ -101,6 +104,7 @@ namespace
 			<< "  --room=ABC123             relay room\n"
 			<< "  --token=...               host token from POST /rooms\n\n"
 			<< "  --net-selftest[=SECONDS]  publish synthetic frames, no game required\n"
+			<< "  --probe-game            check game process, modules and memory access\n"
 			<< std::endl;
 	}
 
@@ -109,6 +113,30 @@ namespace
 		if (!o.url.empty()) cfg::remote::url = o.url;
 		if (!o.room.empty()) cfg::remote::room = o.room;
 		if (!o.token.empty()) cfg::remote::token = o.token;
+	}
+
+	int ProbeGame()
+	{
+		pProcess process{};
+		if (!process.AttachProcess("cs2.exe"))
+		{
+			std::puts("CS2 process not found or could not be opened");
+			return 2;
+		}
+
+		std::printf("CS2 process opened (Windows PID %lu)\n", static_cast<unsigned long>(process.pid_));
+		bool readable = true;
+		for (const char* name : { "client.dll", "engine2.dll" })
+		{
+			const auto module = process.GetModule(name);
+			WORD signature = 0;
+			const bool ok = module.base && process.read_raw(module.base, &signature, sizeof(signature))
+				&& signature == IMAGE_DOS_SIGNATURE;
+			std::printf("%s module %s, memory %s\n", name, module.base ? "found" : "missing", ok ? "readable" : "unavailable");
+			readable = readable && ok;
+		}
+		process.Close();
+		return readable ? 0 : 3;
 	}
 }
 
@@ -121,6 +149,8 @@ int main(int argc, char** argv)
 		PrintHelp();
 		return 0;
 	}
+	if (options.probe_game)
+		return ProbeGame();
 
 	c_exception_handler::setup();
 

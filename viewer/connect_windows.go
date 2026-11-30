@@ -245,7 +245,7 @@ func newConnectWindow(o options) (*connectWindow, error) {
 	}
 	pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer 0.7.0 · GeForce NOW")
+	title, _ := windows.UTF16PtrFromString("CS2 Remote Viewer 0.7.1 · GeForce NOW")
 
 	hwnd, _, callErr := pCreateWindowExW.Call(
 		0,

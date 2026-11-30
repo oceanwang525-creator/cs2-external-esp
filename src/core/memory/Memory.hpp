@@ -12,8 +12,8 @@
 #include <TlHelp32.h>
 #include <Psapi.h> 
 
-typedef NTSTATUS(WINAPI* pNtReadVirtualMemory)(HANDLE ProcessHandle, PVOID BaseAddress, PVOID Buffer, ULONG NumberOfBytesToRead, PULONG NumberOfBytesRead);
-typedef NTSTATUS(WINAPI* pNtWriteVirtualMemory)(HANDLE ProcessHandle, PVOID BaseAddress, PVOID Buffer, ULONG NumberOfBytesToWrite, PULONG NumberOfBytesWritten);
+typedef NTSTATUS(WINAPI* pNtReadVirtualMemory)(HANDLE ProcessHandle, PVOID BaseAddress, PVOID Buffer, SIZE_T NumberOfBytesToRead, PSIZE_T NumberOfBytesRead);
+typedef NTSTATUS(WINAPI* pNtWriteVirtualMemory)(HANDLE ProcessHandle, PVOID BaseAddress, PVOID Buffer, SIZE_T NumberOfBytesToWrite, PSIZE_T NumberOfBytesWritten);
 
 class pMemory {
 
@@ -91,19 +91,20 @@ public:
 
 	bool read_raw(uintptr_t address, void* buffer, size_t size)
 	{
-		SIZE_T bytesRead;
 		pMemory cMemory;
 
 #ifdef _WIN32
-		NTSTATUS status = cMemory.pfnNtReadVirtualMemory(this->handle_, (PVOID)(address), buffer, static_cast<ULONG>(size), (PULONG)&bytesRead);
+		if (!cMemory.pfnNtReadVirtualMemory)
+			return false;
+		SIZE_T bytesRead = 0;
+		const NTSTATUS status = cMemory.pfnNtReadVirtualMemory(this->handle_, (PVOID)(address), buffer, size, &bytesRead);
+		return status == 0 && bytesRead == size;
 #else
         // Dummy read for non-Windows compilation
-        bytesRead = size;
         // Potentially fill buffer with dummy data or zeros
         memset(buffer, 0, size);
-        NTSTATUS status = 0; // STATUS_SUCCESS
+        return true;
 #endif
-		return status == 0x00000000/*STATUS_SUCCESS*/ || bytesRead == size;
 	}
 
 	template<class T>

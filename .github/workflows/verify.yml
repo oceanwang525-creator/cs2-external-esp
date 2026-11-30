@@ -10,6 +10,59 @@ permissions:
   contents: read
 
 jobs:
+  host:
+    name: Windows Host
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: microsoft/setup-msbuild@v1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test complete and partial process memory reads
+        shell: cmd
+        run: |
+          cl /nologo /std:c++20 /EHsc /I src tests/memory_read_test.cpp /Fe:"%RUNNER_TEMP%\memory-read-test.exe"
+          if errorlevel 1 exit /b 1
+          "%RUNNER_TEMP%\memory-read-test.exe"
+      - name: Build Host
+        run: msbuild cs2-external-esp.sln /p:Configuration=Release /p:Platform=x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Smoke-test and package Host
+        run: python .github/scripts/package_host.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-Windows
+          path: build/verified-host/*
+          if-no-files-found: error
+          retention-days: 30
+  yyb-host:
+    name: Tencent YYB Mac Host
+    needs: host
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-Windows
+          path: build/verified-host
+      - name: Build and verify Mac Host package
+        run: python .github/scripts/package_yyb_host.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yyb-host-Darwin
+          path: build/verified-yyb-host/*
+          if-no-files-found: error
+          retention-days: 30
   viewer:
     name: Viewer / ${{ matrix.os }}
     strategy:
@@ -87,3 +140,12 @@ jobs:
             g++ -std=c++20 -O1 -I src "tests/${test}_test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
+      - name: Test font fallback without Windows fonts
+        run: |
+          set -euo pipefail
+          git submodule update --init src/external/imgui
+          g++ -std=c++20 -O1 -I src -I src/external/imgui tests/font_fallback_test.cpp \
+            src/external/imgui/imgui.cpp src/external/imgui/imgui_draw.cpp \
+            src/external/imgui/imgui_tables.cpp src/external/imgui/imgui_widgets.cpp \
+            -o "$RUNNER_TEMP/font-fallback-test"
+          "$RUNNER_TEMP/font-fallback-test"

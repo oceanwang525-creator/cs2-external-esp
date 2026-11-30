@@ -3,6 +3,7 @@
 #include "core/scripting/Scripting.hpp"
 #include "core/engine/cache/Cache.hpp"
 #include "gui/renderer/Renderer.hpp" // Circular dependency
+#include "gui/renderer/Fonts.hpp"
 #include "gui/renderer/window/Window.hpp" // Circular dependency
 #include "assets/fonts/Icons.h"
 #include <shellapi.h>
@@ -767,7 +768,7 @@ void Menu::SetupStyles() {
 	auto& io = ImGui::GetIO();
 
 	io.Fonts->Clear();
-	io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\arial.ttf", 16.0f);
+	fonts::LoadSystemFont(*io.Fonts, "C:\\Windows\\Fonts\\arial.ttf", 16.0f);
 
 	ImFontConfig merge_icon_cfg{};
 	merge_icon_cfg.FontDataOwnedByAtlas = false;
