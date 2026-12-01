@@ -92,7 +92,7 @@ func runtimeEnvironment(pid: Int32) throws -> [String: String] {
     return try parseEnvironment(data.prefix(size))
 }
 
-func gameRuntime() throws -> [String: String] {
+func gameRuntime(requireGame: Bool = true) throws -> [String: String] {
     let process = Process()
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -102,7 +102,7 @@ func gameRuntime() throws -> [String: String] {
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     process.waitUntilExit()
     let rows = text.split(separator: "\n").map { $0.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }) }
-    guard rows.contains(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") }) else {
+    guard !requireGame || rows.contains(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") }) else {
         throw LauncherError.message("请先通过腾讯应用宝启动 CS2，进入主菜单后再打开本程序。")
     }
     for row in rows where row.count == 2 && row[1].contains("/com.tencent.yybmac.wine.engine/links/steam.exe") {
@@ -135,7 +135,7 @@ func selfTest() throws {
 }
 
 func runHost(arguments: [String]) throws -> Int32 {
-    let runtime = try gameRuntime()
+    let runtime = try gameRuntime(requireGame: !arguments.contains("--render-self-test"))
     let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
     let executable = resources.appendingPathComponent("host/cs2-external-esp.exe")
     guard FileManager.default.fileExists(atPath: executable.path) else {
@@ -150,7 +150,7 @@ func runHost(arguments: [String]) throws -> Int32 {
         try FileManager.default.copyItem(at: resources.appendingPathComponent("host/scripts/themes.sl"), to: theme)
     }
 
-    let diagnostic = arguments.contains("--probe-game") || arguments.contains("--help")
+    let diagnostic = arguments.contains("--probe-game") || arguments.contains("--help") || arguments.contains("--render-self-test")
     let lock = open(support.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
     guard lock >= 0 else { throw LauncherError.message("无法创建 Host 运行锁。") }
     defer { close(lock) }

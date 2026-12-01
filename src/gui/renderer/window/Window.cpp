@@ -129,6 +129,7 @@ namespace
 			const size_t count = static_cast<size_t>(layered_width) * layered_height;
 			for (size_t i = 0; i < count; ++i)
 				transparent += pixels[i * 4 + 3] == 0;
+			Window::layered_transparency_valid = transparent > 0 && transparent < count;
 			LOGF(INFO, "Host layered drawing active: {}x{}, {} transparent pixels of {}", layered_width, layered_height, transparent, count);
 			ShowWindow(Window::hwnd, SW_SHOWNOACTIVATE);
 			first_frame = false;

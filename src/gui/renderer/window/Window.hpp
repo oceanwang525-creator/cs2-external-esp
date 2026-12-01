@@ -30,6 +30,7 @@ public:
 
 	static bool vsync;
 	inline static bool layered_bitmap = false;
+	inline static bool layered_transparency_valid = false;
 	static HWND hwnd;
 	static HWND viewport;
 	static WNDCLASSEX wc;

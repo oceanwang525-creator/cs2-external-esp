@@ -27,6 +27,8 @@
 #include "updater/Updater.hpp"
 #include "core/engine/Engine.hpp"
 #include "gui/renderer/Renderer.hpp"
+#include "gui/renderer/window/Window.hpp"
+#include "gui/renderer/Fonts.hpp"
 #include "net/endpoint.hpp"
 #include "net/host_session.hpp"
 #include "net/publisher.hpp"
@@ -47,6 +49,7 @@ namespace
 
 		bool help = false;
 		bool probe_game = false;
+		bool render_self_test = false;
 	};
 
 	bool StartsWith(const std::string& value, const char* prefix)
@@ -71,6 +74,8 @@ namespace
 				o.help = true;
 			else if (arg == "--probe-game")
 				o.probe_game = true;
+			else if (arg == "--render-self-test")
+				o.render_self_test = true;
 			else if (StartsWith(arg, "--mode="))
 				o.mode = ValueAfter(arg, "--mode=");
 			else if (arg == "--net-selftest")
@@ -105,6 +110,7 @@ namespace
 			<< "  --token=...               host token from POST /rooms\n\n"
 			<< "  --net-selftest[=SECONDS]  publish synthetic frames, no game required\n"
 			<< "  --probe-game            check game process, modules and memory access\n"
+			<< "  --render-self-test      test Host transparent drawing without CS2\n"
 			<< std::endl;
 	}
 
@@ -138,6 +144,42 @@ namespace
 		process.Close();
 		return readable ? 0 : 3;
 	}
+
+	int RenderSelfTest()
+	{
+		LogHelper::Init();
+		SetEnvironmentVariableA("CS2_LAYERED_BITMAP", "1");
+		if (!Window::SpawnWindow())
+		{
+			LogHelper::Destroy();
+			return 1;
+		}
+		Window::SetBounds(Window::hwnd, { 50, 50, 178, 178 });
+		if (!Window::CreateDevice())
+		{
+			Window::DespawnWindow();
+			LogHelper::Destroy();
+			return 1;
+		}
+		if (!Window::CreateImGui())
+		{
+			Window::DestroyDevice();
+			Window::DespawnWindow();
+			LogHelper::Destroy();
+			return 1;
+		}
+		fonts::LoadSystemFont(*ImGui::GetIO().Fonts, "missing-wine-font.ttf", 16.0f);
+		Window::StartRender();
+		ImGui::GetBackgroundDrawList()->AddRectFilled({ 16.f, 16.f }, { 96.f, 96.f }, IM_COL32(255, 255, 255, 255));
+		Window::EndRender();
+		const bool valid = Window::shouldRun && Window::layered_transparency_valid;
+		Window::DestroyImGui();
+		Window::DestroyDevice();
+		Window::DespawnWindow();
+		LogHelper::Destroy();
+		std::puts(valid ? "Host layered rendering self-test passed" : "Host layered rendering self-test failed");
+		return valid ? 0 : 1;
+	}
 }
 
 int main(int argc, char** argv)
@@ -151,6 +193,8 @@ int main(int argc, char** argv)
 	}
 	if (options.probe_game)
 		return ProbeGame();
+	if (options.render_self_test)
+		return RenderSelfTest();
 	int result = 0;
 
 	c_exception_handler::setup();

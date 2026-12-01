@@ -55,6 +55,14 @@ Host 使用原来的本地 ImGui 绘制和辅助菜单。在应用宝 Wine 环�
 
 正常结果包含 `CS2 process opened`、`client.dll module found, memory readable` 和 `engine2.dll module found, memory readable`。
 
+CS2 关闭时，可保持应用宝 Steam 打开，再运行 Host 绘制自检。该检查短暂创建一个小窗口，验证 Host 自身的 Direct3D 绘制、透明像素和逐像素窗口提交。
+
+```sh
+"/Applications/CS2 YYB Host.app/Contents/MacOS/cs2-yyb-host" --render-self-test
+```
+
+成功时输出 `Host layered rendering self-test passed`。
+
 ## 本版本验证范围
 
 已在本机验证应用宝 Wine 中的 Windows Host 启动、CS2 进程打开，以及 client.dll、engine2.dll 的读取。GitHub 验证覆盖 Windows Host 构建与诊断、进程读取回归、缺失字体回退，以及现有 Viewer 和中继测试。
