@@ -11,7 +11,7 @@ can follow the native GeForce NOW client or a manually selected window.
 The host is the C++ application (`cs2-external-esp.exe`, Host tab). This binary
 is the viewer.
 
-## Run (Windows, GeForce NOW viewer 0.7.3)
+## Run (Windows, GeForce NOW viewer 0.7.4)
 
 Build for Windows 10/11 x64 with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0`.
 The native GeForce NOW application is the automatic overlay target.

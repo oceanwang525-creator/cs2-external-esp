@@ -440,7 +440,7 @@ void Window::DestroyDevice()
 		LOGF(WARNING, "Device Not Found to destroy.");
 }
 
-bool Window::SpawnWindow()
+bool Window::SpawnWindow(HWND owner)
 {
 	frame_ready = false;
 	layered_partial_valid = false;
@@ -471,12 +471,12 @@ bool Window::SpawnWindow()
 	int height = GetSystemMetrics(SM_CYSCREEN);
 
 	hwnd = CreateWindowEx(
-		WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+		WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | (owner ? 0 : WS_EX_TOPMOST),
 		"wa",
 		"wa",
 		WS_POPUP | (layered_bitmap ? 0 : WS_VISIBLE),
 		0, 0, width, height,
-		NULL,
+		owner,
 		NULL,
 		wc.hInstance,
 		NULL
@@ -506,6 +506,30 @@ bool Window::SpawnWindow()
 
 	LOGF(VERBOSE, "Window Created with HWND {} dimensions {}w {}h", (uintptr_t)hwnd, width, height);
 	return true;
+}
+
+void Window::SetOwner(HWND owner)
+{
+	if (!hwnd || !owner || owner == hwnd)
+		return;
+	const auto current = reinterpret_cast<HWND>(GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT));
+	if (current == owner)
+		return;
+	const LONG_PTR ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+	if (ex_style & WS_EX_TOPMOST)
+		SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & ~WS_EX_TOPMOST);
+	SetLastError(0);
+	if (!SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner))
+		&& GetLastError() != 0)
+	{
+		LOGF(WARNING, "Could not attach the overlay to the game window (Windows error {})", GetLastError());
+		return;
+	}
+	// Owned windows are ordered above their owner. Do not use HWND_TOPMOST:
+	// the YYB Wine topmost patch increments the native window level on every
+	// reorder and causes the fullscreen flashing.
+	SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	LOGF(INFO, "Overlay attached to game window {}", (uintptr_t)owner);
 }
 
 void Window::DespawnWindow()

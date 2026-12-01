@@ -19,8 +19,9 @@ public:
 	static bool CreateDevice();
 	static void DestroyDevice();
 
-	static bool SpawnWindow();
+	static bool SpawnWindow(HWND owner = nullptr);
 	static void DespawnWindow();
+	static void SetOwner(HWND owner);
 
 	static bool CreateImGui();
 	static void DestroyImGui();

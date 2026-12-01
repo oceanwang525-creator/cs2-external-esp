@@ -32,7 +32,7 @@ bool Renderer::IsFocused() {
 }
 
 bool Renderer::InitImpl() {
-    if (!Window::SpawnWindow()) {
+    if (!Window::SpawnWindow(Engine::GetProcess()->hwnd_)) {
         LOGF(FATAL, "Failed to create window");
         return false;
     }
@@ -183,6 +183,11 @@ bool Renderer::HandleWindowOrder() {
         if (GetExitCodeProcess(p->handle_, &exitCode) && exitCode != STILL_ACTIVE)
             isRunning = false;
         return false;
+    }
+    static HWND attached_window = nullptr;
+    if (p->hwnd_ != attached_window) {
+        Window::SetOwner(p->hwnd_);
+        attached_window = p->hwnd_;
     }
 
     auto foreground = GetForegroundWindow();
