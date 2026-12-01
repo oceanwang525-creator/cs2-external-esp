@@ -67,4 +67,4 @@ CS2 关闭时，可保持应用宝 Steam 打开，再运行 Host 绘制自检。
 
 已在本机验证应用宝 Wine 中的 Windows Host 启动、CS2 进程打开，以及 client.dll、engine2.dll 的读取。GitHub 验证覆盖 Windows Host 构建与诊断、进程读取回归、缺失字体回退，以及现有 Viewer 和中继测试。
 
-Host 自身的逐像素透明绘制是本次新修改。修改后尚未完成游戏内的方框、骨骼、菜单交互、全屏和各项 Combat 功能验证。本版本以 pre-release 发布。
+Host 自身的无游戏绘制自检已在应用宝 Wine 中通过，验证了 Direct3D 绘制、透明像素和逐像素窗口提交。完整游戏内的方框、骨骼、菜单交互、全屏和各项 Combat 功能尚待验证。本版本以 pre-release 发布。
