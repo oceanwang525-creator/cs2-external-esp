@@ -1,4 +1,5 @@
 #include "Window.hpp"
+#include <cstring>
 
 ID3D11Device* Window::device = nullptr;
 ID3D11DeviceContext* Window::device_context = nullptr;
@@ -12,8 +13,148 @@ WNDCLASSEX Window::wc = { };
 
 extern LRESULT CALLBACK window_procedure(HWND window, UINT msg, WPARAM wParam, LPARAM lParam);
 
+namespace
+{
+	ID3D11Texture2D* layered_target = nullptr;
+	ID3D11Texture2D* layered_readback = nullptr;
+	HDC layered_dc = nullptr;
+	HBITMAP layered_dib = nullptr;
+	HGDIOBJ layered_previous_bitmap = nullptr;
+	void* layered_pixels = nullptr;
+	UINT layered_width = 0;
+	UINT layered_height = 0;
+
+	void DestroyLayeredSurface()
+	{
+		if (Window::device_context)
+			Window::device_context->OMSetRenderTargets(0, nullptr, nullptr);
+		if (Window::render_targetview)
+		{
+			Window::render_targetview->Release();
+			Window::render_targetview = nullptr;
+		}
+		if (layered_target) layered_target->Release();
+		if (layered_readback) layered_readback->Release();
+		if (layered_previous_bitmap && layered_dc) SelectObject(layered_dc, layered_previous_bitmap);
+		if (layered_dib) DeleteObject(layered_dib);
+		if (layered_dc) DeleteDC(layered_dc);
+		layered_target = nullptr;
+		layered_readback = nullptr;
+		layered_dc = nullptr;
+		layered_dib = nullptr;
+		layered_previous_bitmap = nullptr;
+		layered_pixels = nullptr;
+		layered_width = layered_height = 0;
+	}
+
+	bool CreateLayeredSurface(UINT width, UINT height)
+	{
+		if (width == layered_width && height == layered_height)
+			return true;
+		DestroyLayeredSurface();
+		D3D11_TEXTURE2D_DESC texture{};
+		texture.Width = width;
+		texture.Height = height;
+		texture.MipLevels = 1;
+		texture.ArraySize = 1;
+		texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		texture.SampleDesc.Count = 1;
+		texture.Usage = D3D11_USAGE_DEFAULT;
+		texture.BindFlags = D3D11_BIND_RENDER_TARGET;
+		if (FAILED(Window::device->CreateTexture2D(&texture, nullptr, &layered_target))
+			|| FAILED(Window::device->CreateRenderTargetView(layered_target, nullptr, &Window::render_targetview)))
+		{
+			DestroyLayeredSurface();
+			return false;
+		}
+		texture.Usage = D3D11_USAGE_STAGING;
+		texture.BindFlags = 0;
+		texture.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		if (FAILED(Window::device->CreateTexture2D(&texture, nullptr, &layered_readback)))
+		{
+			DestroyLayeredSurface();
+			return false;
+		}
+		BITMAPINFO bitmap{};
+		bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		bitmap.bmiHeader.biWidth = static_cast<LONG>(width);
+		bitmap.bmiHeader.biHeight = -static_cast<LONG>(height);
+		bitmap.bmiHeader.biPlanes = 1;
+		bitmap.bmiHeader.biBitCount = 32;
+		bitmap.bmiHeader.biCompression = BI_RGB;
+		layered_dc = CreateCompatibleDC(nullptr);
+		layered_dib = CreateDIBSection(layered_dc, &bitmap, DIB_RGB_COLORS, &layered_pixels, nullptr, 0);
+		if (!layered_dc || !layered_dib || !layered_pixels)
+		{
+			DestroyLayeredSurface();
+			return false;
+		}
+		layered_previous_bitmap = SelectObject(layered_dc, layered_dib);
+		if (!layered_previous_bitmap || layered_previous_bitmap == HGDI_ERROR)
+		{
+			layered_previous_bitmap = nullptr;
+			DestroyLayeredSurface();
+			return false;
+		}
+		layered_width = width;
+		layered_height = height;
+		return true;
+	}
+
+	bool PresentLayeredSurface()
+	{
+		Window::device_context->CopyResource(layered_readback, layered_target);
+		D3D11_MAPPED_SUBRESOURCE mapped{};
+		if (FAILED(Window::device_context->Map(layered_readback, 0, D3D11_MAP_READ, 0, &mapped)))
+			return false;
+		const size_t row_bytes = static_cast<size_t>(layered_width) * 4;
+		for (UINT row = 0; row < layered_height; ++row)
+			std::memcpy(static_cast<unsigned char*>(layered_pixels) + row * row_bytes,
+				static_cast<const unsigned char*>(mapped.pData) + row * mapped.RowPitch, row_bytes);
+		Window::device_context->Unmap(layered_readback, 0);
+		RECT rect{};
+		if (!GetWindowRect(Window::hwnd, &rect))
+			return false;
+		POINT destination{ rect.left, rect.top };
+		POINT source{};
+		SIZE size{ static_cast<LONG>(layered_width), static_cast<LONG>(layered_height) };
+		BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+		if (!UpdateLayeredWindow(Window::hwnd, nullptr, &destination, &size, layered_dc, &source, 0, &blend, ULW_ALPHA))
+			return false;
+		static bool first_frame = true;
+		if (first_frame)
+		{
+			size_t transparent = 0;
+			const auto* pixels = static_cast<const unsigned char*>(layered_pixels);
+			const size_t count = static_cast<size_t>(layered_width) * layered_height;
+			for (size_t i = 0; i < count; ++i)
+				transparent += pixels[i * 4 + 3] == 0;
+			LOGF(INFO, "Host layered drawing active: {}x{}, {} transparent pixels of {}", layered_width, layered_height, transparent, count);
+			ShowWindow(Window::hwnd, SW_SHOWNOACTIVATE);
+			first_frame = false;
+		}
+		return true;
+	}
+}
+
 bool Window::CreateDevice()
 {
+	if (layered_bitmap)
+	{
+		const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0 };
+		D3D_FEATURE_LEVEL selected{};
+		HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+			D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &device, &selected, &device_context);
+		if (FAILED(result))
+			result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+				D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &device, &selected, &device_context);
+		if (FAILED(result))
+		{
+			LOGF(FATAL, "Could not create the Host layered drawing device (HRESULT {})", static_cast<unsigned long>(result));
+			return false;
+		}
+		return true;
+	}
 	// First we setup our swap chain, this basically just holds a bunch of descriptors for the swap chain.
 	DXGI_SWAP_CHAIN_DESC sd;
 	ZeroMemory(&sd, sizeof(sd));
@@ -92,6 +233,15 @@ bool Window::CreateDevice()
 
 void Window::DestroyDevice()
 {
+	if (layered_bitmap)
+	{
+		DestroyLayeredSurface();
+		if (device_context) device_context->Release();
+		if (device) device->Release();
+		device_context = nullptr;
+		device = nullptr;
+		return;
+	}
 	if (device)
 	{
 		device->Release();
@@ -109,6 +259,9 @@ void Window::DestroyDevice()
 
 bool Window::SpawnWindow()
 {
+	char requested[2]{};
+	layered_bitmap = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr
+		|| (GetEnvironmentVariableA("CS2_LAYERED_BITMAP", requested, sizeof(requested)) == 1 && requested[0] == '1');
 	ImGui_ImplWin32_EnableDpiAwareness();
 	wc.cbSize = sizeof(wc);
 	//wc.style = CS_CLASSDC;
@@ -135,7 +288,7 @@ bool Window::SpawnWindow()
 		WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
 		"wa",
 		"wa",
-		WS_POPUP | WS_VISIBLE,
+		WS_POPUP | (layered_bitmap ? 0 : WS_VISIBLE),
 		0, 0, width, height,
 		NULL,
 		NULL,
@@ -148,18 +301,22 @@ bool Window::SpawnWindow()
 		return false;
 	}
 	
-	if (!SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), BYTE(255), LWA_ALPHA)) {
+	if (!layered_bitmap && !SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), BYTE(255), LWA_ALPHA)) {
 		LOGF(FATAL, "Failed to set layered window attributes");
 		return false;
 	}
 
 	MARGINS margins = { -1 };
-	DwmExtendFrameIntoClientArea(hwnd, &margins);
+	if (!layered_bitmap)
+		DwmExtendFrameIntoClientArea(hwnd, &margins);
 
 	// show + update window
-	ShowWindow(hwnd, SW_SHOW);
-	UpdateWindow(hwnd);
-	SetForeground(hwnd);
+	if (!layered_bitmap)
+	{
+		ShowWindow(hwnd, SW_SHOW);
+		UpdateWindow(hwnd);
+		SetForeground(hwnd);
+	}
 
 	LOGF(VERBOSE, "Window Created with HWND {} dimensions {}w {}h", (uintptr_t)hwnd, width, height);
 	return true;
@@ -236,6 +393,18 @@ void Window::EndRender()
 {
 	// Render ImGui
 	ImGui::Render();
+	if (layered_bitmap)
+	{
+		RECT client{};
+		if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0)
+			return;
+		if (!CreateLayeredSurface(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)))
+		{
+			LOGF(FATAL, "Could not allocate the Host layered drawing surface");
+			shouldRun = false;
+			return;
+		}
+	}
 
 	// Make a color that's clear / transparent
 	float color[4]{ 0, 0, 0, 0 };
@@ -246,6 +415,17 @@ void Window::EndRender()
 
 	// Render ImGui draw data.
 	ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+	if (layered_bitmap)
+	{
+		if (!PresentLayeredSurface())
+		{
+			LOGF(FATAL, "Could not present the Host layered drawing (Windows error {})", GetLastError());
+			shouldRun = false;
+		}
+		if (vsync)
+			std::this_thread::sleep_for(16ms);
+		return;
+	}
 
 	auto io = ImGui::GetIO();
 
@@ -375,7 +555,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT msg, WPARAM wParam, LPARAM l
 		break;
 	case WM_SIZE:
 		//DEBUG_LOG(out, "Window procedure WM_SIZE event triggered");
-		if (Window::device != nullptr && wParam != SIZE_MINIMIZED)
+		if (Window::device != nullptr && Window::swap_chain != nullptr && wParam != SIZE_MINIMIZED)
 		{
 			if (Window::render_targetview != nullptr) {
 				Window::render_targetview->Release();

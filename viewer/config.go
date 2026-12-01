@@ -45,21 +45,6 @@ func loadConfig() viewerConfig {
 	return c
 }
 
-func readSessionConfig(path string) (viewerConfig, error) {
-	var session viewerConfig
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return session, err
-	}
-	if err := json.Unmarshal(raw, &session); err != nil {
-		return session, err
-	}
-	if session.Server == "" || session.Room == "" || session.Key == "" {
-		return session, fmt.Errorf("incomplete Host connection details")
-	}
-	return session, nil
-}
-
 func saveConfig(c viewerConfig) {
 	_ = saveJSONFile(configPath(), c)
 }

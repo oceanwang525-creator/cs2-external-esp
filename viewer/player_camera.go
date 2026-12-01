@@ -44,7 +44,7 @@ func (s *scene) cameraForFrame(f *Frame, aspect float32) ([16]float32, *Player, 
 	if fov <= 1 || fov >= 180 {
 		fov = 90
 	}
-	if s.useHostMatrix && (s.viewKey == "" || (player != nil && player.Index == camera.HostIndex)) && MatrixXScale(camera.ViewMatrix) > 0 && MatrixYScale(camera.ViewMatrix) > 0 {
+	if s.viewKey == "" && s.useHostMatrix && MatrixXScale(camera.ViewMatrix) > 0 && MatrixYScale(camera.ViewMatrix) > 0 {
 		return camera.ViewMatrix, player, true
 	}
 	return BuildViewMatrix(eye, angles, fov, aspect, camera.FovMode), player, true

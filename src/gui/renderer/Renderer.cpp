@@ -74,6 +74,11 @@ void Renderer::DestroyImpl() {
 void Renderer::ThreadImpl() {
     while (isRunning) {
         Render();
+		if (!Window::shouldRun)
+		{
+			isRunning = false;
+			break;
+		}
 
         // If the game is not focused dont do states, 
         // or will start focusing game & overlay

@@ -66,7 +66,7 @@ func runtimeEnvironment(pid: Int32) throws -> [String: String] {
     return try parseEnvironment(data.prefix(size))
 }
 
-func gameRuntime() throws -> (environment: [String: String], gamePID: Int32) {
+func gameRuntime() throws -> [String: String] {
     let process = Process()
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -76,8 +76,7 @@ func gameRuntime() throws -> (environment: [String: String], gamePID: Int32) {
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     process.waitUntilExit()
     let rows = text.split(separator: "\n").map { $0.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }) }
-    guard let game = rows.first(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") }),
-          let gamePID = Int32(game[0]) else {
+    guard rows.contains(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") }) else {
         throw LauncherError.message("请先通过腾讯应用宝启动 CS2，进入主菜单后再打开本程序。")
     }
     for row in rows where row.count == 2 && row[1].contains("/com.tencent.yybmac.wine.engine/links/steam.exe") {
@@ -86,7 +85,7 @@ func gameRuntime() throws -> (environment: [String: String], gamePID: Int32) {
               let prefix = environment["WINEPREFIX"],
               FileManager.default.isExecutableFile(atPath: loader),
               FileManager.default.fileExists(atPath: prefix) else { continue }
-        return (environment, gamePID)
+        return environment
     }
     throw LauncherError.message("找到了 CS2，但未找到应用宝的 Steam 运行环境。请从应用宝重新启动游戏。")
 }
@@ -110,8 +109,7 @@ func selfTest() throws {
 }
 
 func runHost(arguments: [String]) throws -> Int32 {
-    let game = try gameRuntime()
-    let runtime = game.environment
+    let runtime = try gameRuntime()
     let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
     let executable = resources.appendingPathComponent("host/cs2-external-esp.exe")
     guard FileManager.default.fileExists(atPath: executable.path) else {
@@ -138,24 +136,13 @@ func runHost(arguments: [String]) throws -> Int32 {
     var environment = ProcessInfo.processInfo.environment
     environment.merge(runtime) { _, runtimeValue in runtimeValue }
     environment["WINEDEBUG"] = "-all"
+    environment["CS2_LAYERED_BITMAP"] = "1"
     process.environment = environment
     process.executableURL = URL(fileURLWithPath: runtime["WINE_LOADER_PATH"]!)
     process.arguments = ["-package", "com.tencent.macexe.com.steampowered.steam", executable.path]
-        + (arguments.isEmpty ? ["--mode=host"] : arguments)
+        + (arguments.isEmpty ? ["--mode=local"] : arguments)
     process.currentDirectoryURL = support
-    if arguments.isEmpty {
-        let viewerURL = resources.appendingPathComponent("CS2 Remote Viewer.app/Contents/MacOS/cs2-remote-viewer")
-        guard FileManager.default.isExecutableFile(atPath: viewerURL.path) else {
-            throw LauncherError.message("安装包中缺少 Mac 显示端，请重新安装此版本。")
-        }
-        let session = support.appendingPathComponent("session.json")
-        guard FileManager.default.createFile(atPath: session.path, contents: Data(), attributes: [.posixPermissions: 0o600]) else {
-            throw LauncherError.message("无法创建本机会话文件。")
-        }
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: session.path)
-        defer { try? FileManager.default.removeItem(at: session) }
-        process.arguments = ["-package", "com.tencent.macexe.com.steampowered.steam", executable.path,
-                             "--mode=host", "--headless", "--session-file=session.json"]
+    if !diagnostic {
         let log = support.appendingPathComponent("runtime.log")
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let handle = try FileHandle(forWritingTo: log)
@@ -163,46 +150,11 @@ func runHost(arguments: [String]) throws -> Int32 {
         process.standardOutput = handle
         process.standardError = handle
         try process.run()
-        defer {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
-        }
-        let deadline = Date().addingTimeInterval(90)
-        var ready = false
-        while process.isRunning && Date() < deadline {
-            if let data = try? Data(contentsOf: session),
-               let connection = try? JSONSerialization.jsonObject(with: data) as? [String: String],
-               !(connection["server"] ?? "").isEmpty,
-               !(connection["room"] ?? "").isEmpty,
-               !(connection["key"] ?? "").isEmpty {
-                ready = true
-                break
-            }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        guard ready else {
-            throw LauncherError.message("Host 未能建立数据会话，请查看 ~/Library/Application Support/CS2 YYB Host/runtime.log。")
-        }
-        let viewer = Process()
-        viewer.executableURL = viewerURL
-        viewer.arguments = ["-session-file", session.path, "-target-pid", String(game.gamePID), "-autostart"]
-        let viewerLog = support.appendingPathComponent("viewer.log")
-        FileManager.default.createFile(atPath: viewerLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        let viewerHandle = try FileHandle(forWritingTo: viewerLog)
-        defer { try? viewerHandle.close() }
-        viewer.standardOutput = viewerHandle
-        viewer.standardError = viewerHandle
-        try viewer.run()
-        process.terminationHandler = { _ in
-            if viewer.isRunning { viewer.terminate() }
-        }
-        if !process.isRunning && viewer.isRunning { viewer.terminate() }
-        viewer.waitUntilExit()
-        if !process.isRunning { return process.terminationStatus }
-        return viewer.terminationStatus
+        process.waitUntilExit()
+    } else {
+        try process.run()
+        process.waitUntilExit()
     }
-    try process.run()
-    process.waitUntilExit()
     return process.terminationStatus
 }
 

@@ -47,8 +47,6 @@ namespace
 
 		bool help = false;
 		bool probe_game = false;
-		bool headless = false;
-		std::string session_file;
 	};
 
 	bool StartsWith(const std::string& value, const char* prefix)
@@ -73,10 +71,6 @@ namespace
 				o.help = true;
 			else if (arg == "--probe-game")
 				o.probe_game = true;
-			else if (arg == "--headless")
-				o.headless = true;
-			else if (StartsWith(arg, "--session-file="))
-				o.session_file = ValueAfter(arg, "--session-file=");
 			else if (StartsWith(arg, "--mode="))
 				o.mode = ValueAfter(arg, "--mode=");
 			else if (arg == "--net-selftest")
@@ -111,8 +105,6 @@ namespace
 			<< "  --token=...               host token from POST /rooms\n\n"
 			<< "  --net-selftest[=SECONDS]  publish synthetic frames, no game required\n"
 			<< "  --probe-game            check game process, modules and memory access\n"
-			<< "  --headless              run Host without a Windows overlay (--mode=host)\n"
-			<< "  --session-file=PATH     write viewer connection details for the launcher\n"
 			<< std::endl;
 	}
 
@@ -159,12 +151,7 @@ int main(int argc, char** argv)
 	}
 	if (options.probe_game)
 		return ProbeGame();
-	if (options.headless && options.mode != "host")
-	{
-		std::fputs("--headless requires --mode=host\n", stderr);
-		return 2;
-	}
-	int exit_code = 0;
+	int result = 0;
 
 	c_exception_handler::setup();
 
@@ -229,7 +216,7 @@ int main(int argc, char** argv)
 
 	if (!Engine::Init()) {
 		LOGF(FATAL, "Engine failed to initialize, cannot continue execution");
-		exit_code = 1;
+		result = 1;
 		goto exit;
 	}
 
@@ -242,43 +229,17 @@ int main(int argc, char** argv)
 		if (!net::HostSession::Start(&error))
 		{
 			LOGF(WARNING, "Remote publishing is not active: {}", error);
-			if (options.headless)
-			{
-				exit_code = 1;
-				goto exit;
-			}
 		}
 		else
 		{
 			const net::HostStatus status = net::HostSession::GetStatus();
 			LOGF(INFO, "[net] room {} ready - share it with the viewer (key {})", status.room, status.viewer_key);
-			if (!options.session_file.empty())
-			{
-				const std::u8string session_path(options.session_file.begin(), options.session_file.end());
-				std::ofstream session{ std::filesystem::path(session_path) };
-				session << json({ { "server", status.server }, { "room", status.room }, { "key", status.viewer_key } }).dump();
-				session.close();
-				if (!session)
-				{
-					LOGF(FATAL, "Could not write the launcher session file");
-					exit_code = 1;
-					goto exit;
-				}
-			}
 		}
-	}
-
-	if (options.headless)
-	{
-		DWORD code = STILL_ACTIVE;
-		while (GetExitCodeProcess(Engine::GetProcess()->handle_, &code) && code == STILL_ACTIVE)
-			std::this_thread::sleep_for(250ms);
-		goto exit;
 	}
 
 	if (!Renderer::Init()) {
 		LOGF(FATAL, "Renderer failed to initialize, cannot continue execution");
-		exit_code = 1;
+		result = 1;
 		goto exit;
 	}
 
@@ -291,7 +252,6 @@ exit:
 	net::HostSession::Stop();
 	LOGF(INFO, "Thats it, im done, hope you had a great time!");
 	LogHelper::Destroy();
-	if (!options.headless)
-		std::cin.get();
-	return exit_code;
+	std::cin.get();
+	return result;
 }

@@ -70,12 +70,6 @@ and GeForce NOW fullscreen behavior still require gameplay runtime verification.
 
 ## Run (macOS)
 
-The Tencent YYB Host package embeds this viewer and starts it with an ephemeral
-`--session-file` and the local CS2 `--target-pid`. The Windows Host runs headless
-inside YYB Wine while the native Mac overlay follows the game's own window.
-Command+P opens display controls. F6 toggles the overlay. This path requires
-gameplay validation in Tencent YYB.
-
 Same flow, native AppKit controls:
 
 1. **Server / Room code / Viewer key** — `Cmd+V` pastes.
