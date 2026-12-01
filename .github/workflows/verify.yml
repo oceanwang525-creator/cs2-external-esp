@@ -57,7 +57,7 @@ jobs:
           path: build/verified-host
       - uses: actions/download-artifact@v4
         with:
-          name: viewer-Darwin
+          name: viewer-macOS
           path: build/verified-viewer-Darwin
       - name: Build and verify Mac Host package
         run: python .github/scripts/package_yyb_host.py
