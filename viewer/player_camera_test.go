@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+func TestSelectedHostUsesRenderedCamera(t *testing.T) {
+	f := &Frame{Players: []Player{{Index: 4, SteamID: 10, Fov: 90}}}
+	f.Camera.HostIndex = 4
+	f.Camera.ViewMatrix = BuildViewMatrix(Vec3{10, 20, 64}, Vec2{5, 90}, 90, 16.0/9, fovSourceHorPlus)
+	s := newScene(&Relay{}, options{})
+	s.useHostMatrix = true
+	s.viewKey = playerViewKey(&f.Players[0])
+	matrix, player, available := s.cameraForFrame(f, 16.0/9)
+	if !available || player.Index != 4 || matrix != f.Camera.ViewMatrix {
+		t.Fatal("local player selection did not preserve the rendered game camera")
+	}
+}
+
 func TestSelectedPlayerDefinesCamera(t *testing.T) {
 	f := &Frame{Players: []Player{
 		{Index: 0, SteamID: 10, Name: "A", EyePos: Vec3{0, 0, 64}, EyeAngles: Vec2{}, Fov: 90},

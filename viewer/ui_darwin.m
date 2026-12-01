@@ -71,6 +71,7 @@ static NSTextField *gRoomField = nil;
 static NSTextField *gKeyField = nil;
 static NSTextField *gStatusLabel = nil;
 static NSButton *gFollowGeForce = nil;
+static pid_t gTargetPID = 0;
 static NSPopUpButton *gStreamAspect = nil;
 static NSTextField *gTopInset = nil;
 static NSPopUpButton *gPlayerPopup = nil;
@@ -954,7 +955,7 @@ void ov_launcher_create(const char *server, const char *room, const char *key) {
     gWindowRefresh.action = @selector(refreshClicked:);
     [content addSubview:gWindowRefresh];
     gAutomaticTargetLabel = makeLabel(NSMakeRect(16, 258, 540, 58),
-        @"自动定位 GeForce NOW，可直接开始映射。\n切换桌面、全屏或恢复窗口时自动重新跟随。");
+        gTargetPID ? @"自动跟随本机应用宝 CS2 窗口。" : @"自动定位 GeForce NOW，可直接开始映射。\n切换桌面、全屏或恢复窗口时自动重新跟随。");
     gAutomaticTargetLabel.maximumNumberOfLines = 2;
     [content addSubview:gAutomaticTargetLabel];
 
@@ -968,7 +969,7 @@ void ov_launcher_create(const char *server, const char *room, const char *key) {
 
     gFollowGeForce = [[OvButton alloc] initWithFrame:NSMakeRect(16, 170, 300, 26)];
     [gFollowGeForce setButtonType:NSButtonTypeSwitch];
-    gFollowGeForce.title = @"Follow GeForce NOW automatically";
+    gFollowGeForce.title = gTargetPID ? @"自动跟随应用宝 CS2" : @"Follow GeForce NOW automatically";
     gFollowGeForce.state = NSControlStateValueOn;
     gFollowGeForce.target = gController;
     gFollowGeForce.action = @selector(followGeForceChanged:);
@@ -1133,12 +1134,14 @@ int ov_launcher_window_index(void) {
   return (int)gWindowPopup.indexOfSelectedItem;
 }
 
+void ov_set_target_pid(int pid) { gTargetPID = pid; }
 int ov_follow_geforce(void) { return gFollowGeForce.state == NSControlStateValueOn; }
 int ov_stream_aspect(void) { return (int)gStreamAspect.indexOfSelectedItem; }
 double ov_top_inset(void) { return fmax(0, gTopInset.doubleValue); }
 
 static BOOL ov_is_geforce(NSDictionary *info) {
   pid_t pid = [info[(id)kCGWindowOwnerPID] intValue];
+  if (gTargetPID) return pid == gTargetPID;
   NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
   NSString *bundle = app.bundleIdentifier.lowercaseString;
   NSString *owner = [info[(id)kCGWindowOwnerName] lowercaseString];

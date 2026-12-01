@@ -64,18 +64,20 @@ func resolveServerURL(configured string) string {
 }
 
 type options struct {
-	server     string
-	room       string
-	key        string
-	me         string
-	meIndex    int
-	seconds    int
-	rect       string
-	autostart  bool
-	dump       string
-	pick       int
-	uiTest     bool
-	followTest bool
+	server      string
+	room        string
+	key         string
+	me          string
+	meIndex     int
+	seconds     int
+	rect        string
+	autostart   bool
+	dump        string
+	pick        int
+	uiTest      bool
+	followTest  bool
+	targetPID   int
+	sessionFile string
 }
 
 func parseFlags() options {
@@ -93,6 +95,8 @@ func parseFlags() options {
 	flag.IntVar(&o.pick, "pick", -1, "select the Nth player in the launcher automatically (testing)")
 	flag.BoolVar(&o.uiTest, "ui-test", false, "open the player dropdown, verify a menu window appears, then close it (testing)")
 	flag.BoolVar(&o.followTest, "follow-test", false, "create a window, move it, and verify the overlay bounds follow (testing)")
+	flag.IntVar(&o.targetPID, "target-pid", 0, "follow this local macOS game process")
+	flag.StringVar(&o.sessionFile, "session-file", "", "load an ephemeral Host connection file")
 	flag.Parse()
 
 	return o
@@ -118,6 +122,15 @@ func main() {
 	}
 	if o.me == "" {
 		o.me = cfg.Me
+	}
+	if o.sessionFile != "" {
+		session, err := readSessionConfig(o.sessionFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Host session:", err)
+			os.Exit(1)
+		}
+		o.server, o.room, o.key = session.Server, session.Room, session.Key
+		o.me = ""
 	}
 	o.server = resolveServerURL(o.server)
 

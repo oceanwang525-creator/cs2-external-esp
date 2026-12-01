@@ -20,6 +20,12 @@ report = json.loads((INPUT / "verification-host-Windows.json").read_text())
 host_zip = INPUT / "release.zip"
 if report["commit"] != commit or hashlib.sha256(host_zip.read_bytes()).hexdigest() != report["sha256"][host_zip.name]:
     raise RuntimeError("Host artifact does not match the verified commit or checksum")
+viewer_input = ROOT / "build/verified-viewer-Darwin"
+viewer_report = json.loads((viewer_input / "verification-Darwin.json").read_text())
+viewer_name = f"CS2-Remote-Viewer-GeForceNOW-arm64-{VERSION}.dmg"
+viewer_image = viewer_input / viewer_name
+if viewer_report["commit"] != commit or hashlib.sha256(viewer_image.read_bytes()).hexdigest() != viewer_report["sha256"][viewer_name]:
+    raise RuntimeError("Mac Viewer artifact does not match the verified commit or checksum")
 
 staging = ROOT / "build/yyb-host-staging"
 if staging.exists():
@@ -27,6 +33,13 @@ if staging.exists():
 contents = staging / "CS2 YYB Host.app/Contents"
 (contents / "MacOS").mkdir(parents=True)
 (contents / "Resources/host").mkdir(parents=True)
+mount_info = plistlib.loads(subprocess.check_output(["hdiutil", "attach", "-readonly", "-nobrowse", "-plist", str(viewer_image)]))
+mounts = [Path(entity["mount-point"]) for entity in mount_info["system-entities"] if "mount-point" in entity]
+try:
+    shutil.copytree(mounts[0] / "CS2 Remote Viewer.app", contents / "Resources/CS2 Remote Viewer.app", symlinks=True)
+finally:
+    for mount in mounts:
+        subprocess.run(["hdiutil", "detach", str(mount)], check=True)
 executable = contents / "MacOS/cs2-yyb-host"
 subprocess.run(["swiftc", "-O", "-target", "arm64-apple-macos13.0", str(ROOT / "host/macos/Launcher.swift"),
                 "-o", str(executable)], check=True)

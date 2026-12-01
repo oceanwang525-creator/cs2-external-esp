@@ -36,3 +36,22 @@ func TestSaveJSONFileReplacement(t *testing.T) {
 		t.Fatal("temporary settings file was left behind")
 	}
 }
+
+func TestReadSessionConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	for _, invalid := range []string{"", "{", `{"server":"ws://localhost/ws","room":"ABC123"}`} {
+		if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readSessionConfig(path); err == nil {
+			t.Fatal("incomplete session was accepted")
+		}
+	}
+	if err := saveJSONFile(path, viewerConfig{Server: "ws://localhost/ws", Room: "ABC123", Key: "test-viewer-key"}); err != nil {
+		t.Fatal(err)
+	}
+	session, err := readSessionConfig(path)
+	if err != nil || session.Room != "ABC123" || session.Key != "test-viewer-key" {
+		t.Fatalf("session read failed, error %v", err)
+	}
+}

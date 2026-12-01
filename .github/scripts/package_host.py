@@ -17,6 +17,9 @@ if "--probe-game" not in help_result.stdout:
 probe = subprocess.run([str(executable), "--probe-game"], capture_output=True, text=True, timeout=20)
 if probe.returncode != 2 or "CS2 process not found" not in probe.stdout:
     raise RuntimeError("Host missing-game diagnostic failed")
+headless = subprocess.run([str(executable), "--headless"], capture_output=True, text=True, timeout=20)
+if headless.returncode != 2 or "requires --mode=host" not in headless.stderr:
+    raise RuntimeError("Host headless-mode validation failed")
 package = OUTPUT / "release.zip"
 with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.write(executable, "cs2-external-esp.exe")
@@ -30,7 +33,7 @@ with zipfile.ZipFile(package) as archive:
 report = {
     "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
     "run_id": os.environ.get("GITHUB_RUN_ID"),
-    "tests": ["Windows process-memory regression test", "MSBuild Release x64", "Host --help", "Host --probe-game without CS2"],
+    "tests": ["Windows process-memory regression test", "MSBuild Release x64", "Host --help", "Host --probe-game without CS2", "Headless mode argument validation"],
     "remaining_validation": ["Tencent YYB Wine game data and overlay runtime"],
     "sha256": {package.name: hashlib.sha256(package.read_bytes()).hexdigest()},
 }

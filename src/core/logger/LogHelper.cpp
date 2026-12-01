@@ -41,7 +41,9 @@ bool LogHelper::InitImpl() {
         SetConsoleMode(handle, consoleMode);
     }
 
-    m_ConsoleOut.open("CONOUT$", std::ios_base::out | std::ios_base::app);
+    DWORD consoleMode = 0;
+    if (GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &consoleMode))
+        m_ConsoleOut.open("CONOUT$", std::ios_base::out | std::ios_base::app);
 
     Logger::AddSink([this](LogMessagePtr msg) {
 #ifndef _DEBUG
@@ -50,8 +52,9 @@ bool LogHelper::InitImpl() {
 #endif
         std::string formatted = this->FormatConsole(msg);
 
-        m_ConsoleOut << formatted;
-        m_ConsoleOut.flush();
+        auto& output = m_ConsoleOut.is_open() ? static_cast<std::ostream&>(m_ConsoleOut) : std::cout;
+        output << formatted;
+        output.flush();
     });
 
     return true;

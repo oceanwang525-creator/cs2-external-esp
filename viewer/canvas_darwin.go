@@ -12,6 +12,7 @@ package main
 #include <stdlib.h>
 
 void ov_init(void);
+void ov_set_target_pid(int pid);
 void ov_pump(void);
 
 void ov_launcher_create(const char* server, const char* room, const char* key);
@@ -322,6 +323,7 @@ func largestWindow() int {
 func runUI(ctx context.Context, o options) (*Relay, error) {
 	controlsHint = "⌘P = 显示控制台"
 	C.ov_init()
+	C.ov_set_target_pid(C.int(o.targetPID))
 	C.ov_launcher_create(cstr(o.server), cstr(o.room), cstr(o.key))
 
 	if o.uiTest {
@@ -355,7 +357,9 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		o.server = resolveServerURL(server)
 		o.room = strings.ToUpper(strings.TrimSpace(room))
 		o.key = strings.TrimSpace(key)
-		saveConfig(viewerConfig{Server: o.server, Room: o.room, Key: o.key, Me: o.me})
+		if o.sessionFile == "" {
+			saveConfig(viewerConfig{Server: o.server, Room: o.room, Key: o.key, Me: o.me})
+		}
 
 		if cancel != nil {
 			cancel()
@@ -461,6 +465,9 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 		}
 		if o.autostart && !started && relay != nil && len(players) > 0 {
 			index := players[0].Index
+			if player := selectPlayer(relay.Snapshot().Frame, o); player != nil {
+				index = player.Index
+			}
 			o.meIndex = int(index)
 
 			if canvas == nil {
@@ -592,7 +599,7 @@ func runUI(ctx context.Context, o options) (*Relay, error) {
 				C.ov_overlay_hide()
 				canvas.shown = false
 			} else {
-				if ammoIsShooting() {
+				if o.targetPID == 0 && ammoIsShooting() {
 					sc.display = displaySettings{}
 				}
 				sc.draw(canvas)
