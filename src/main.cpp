@@ -254,7 +254,8 @@ int main(int argc, char** argv)
 			LOGF(INFO, "[net] room {} ready - share it with the viewer (key {})", status.room, status.viewer_key);
 			if (!options.session_file.empty())
 			{
-				std::ofstream session(std::filesystem::u8path(options.session_file));
+				const std::u8string session_path(options.session_file.begin(), options.session_file.end());
+				std::ofstream session{ std::filesystem::path(session_path) };
 				session << json({ { "server", status.server }, { "room", status.room }, { "key", status.viewer_key } }).dump();
 				session.close();
 				if (!session)
