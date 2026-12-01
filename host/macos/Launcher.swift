@@ -26,6 +26,7 @@ final class HostMenu: NSObject {
     private var commands: UInt64 = 0
     private var shiftWasDown = false
     private var lastFocus = false
+    private var focusLostAt: Date?
     private var lastWrite = Date.distantPast
 
     init(process: Process, gamePID: Int32?, controlURL: URL) {
@@ -82,7 +83,17 @@ final class HostMenu: NSObject {
     }
 
     private func updateControl() {
-        let focused = gameIsFocused()
+        let rawFocused = gameIsFocused()
+        let now = Date()
+        if rawFocused {
+            focusLostAt = nil
+        } else if lastFocus && focusLostAt == nil {
+            focusLostAt = now
+        }
+        // macOS fullscreen activation briefly changes the frontmost app. Keep
+        // the overlay visible through that transition instead of hiding and
+        // showing it every few frames.
+        let focused = rawFocused || (lastFocus && focusLostAt.map { now.timeIntervalSince($0) < 0.6 } == true)
         if focused && hotKey == nil {
             let key = EventHotKeyID(signature: 0x43533248, id: 1)
             RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(cmdKey), key, GetApplicationEventTarget(), 0, &hotKey)
@@ -96,7 +107,7 @@ final class HostMenu: NSObject {
             writeControl(focused: true)
         }
         shiftWasDown = shiftDown
-        if focused != lastFocus || Date().timeIntervalSince(lastWrite) >= 0.1 {
+        if focused != lastFocus || now.timeIntervalSince(lastWrite) >= 0.1 {
             writeControl(focused: focused)
         }
         lastFocus = focused

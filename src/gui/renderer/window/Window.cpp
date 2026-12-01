@@ -1,5 +1,10 @@
 #include "Window.hpp"
+#include "gui/renderer/OverlayDamage.hpp"
 #include <cstring>
+#include <cmath>
+#include <climits>
+#include <chrono>
+#include <algorithm>
 
 ID3D11Device* Window::device = nullptr;
 ID3D11DeviceContext* Window::device_context = nullptr;
@@ -17,12 +22,18 @@ namespace
 {
 	ID3D11Texture2D* layered_target = nullptr;
 	ID3D11Texture2D* layered_readback = nullptr;
+	ID3D11Texture2D* layered_dirty_readback = nullptr;
 	HDC layered_dc = nullptr;
 	HBITMAP layered_dib = nullptr;
 	HGDIOBJ layered_previous_bitmap = nullptr;
 	void* layered_pixels = nullptr;
 	UINT layered_width = 0;
 	UINT layered_height = 0;
+	UINT dirty_readback_width = 0;
+	UINT dirty_readback_height = 0;
+	overlay_damage::Rect last_damage{};
+	bool has_last_damage = false;
+	std::chrono::steady_clock::time_point frame_started{};
 
 	void DestroyLayeredSurface()
 	{
@@ -35,16 +46,21 @@ namespace
 		}
 		if (layered_target) layered_target->Release();
 		if (layered_readback) layered_readback->Release();
+		if (layered_dirty_readback) layered_dirty_readback->Release();
 		if (layered_previous_bitmap && layered_dc) SelectObject(layered_dc, layered_previous_bitmap);
 		if (layered_dib) DeleteObject(layered_dib);
 		if (layered_dc) DeleteDC(layered_dc);
 		layered_target = nullptr;
 		layered_readback = nullptr;
+		layered_dirty_readback = nullptr;
 		layered_dc = nullptr;
 		layered_dib = nullptr;
 		layered_previous_bitmap = nullptr;
 		layered_pixels = nullptr;
 		layered_width = layered_height = 0;
+		dirty_readback_width = dirty_readback_height = 0;
+		last_damage = {};
+		has_last_damage = false;
 	}
 
 	bool CreateLayeredSurface(UINT width, UINT height)
@@ -98,30 +114,195 @@ namespace
 		}
 		layered_width = width;
 		layered_height = height;
+		std::memset(layered_pixels, 0, static_cast<size_t>(width) * height * 4);
+		Window::force_full_update = true;
 		return true;
 	}
 
-	bool PresentLayeredSurface()
+	bool CreateDirtyReadback(UINT width, UINT height)
 	{
-		Window::device_context->CopyResource(layered_readback, layered_target);
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (FAILED(Window::device_context->Map(layered_readback, 0, D3D11_MAP_READ, 0, &mapped)))
+		if (width == 0 || height == 0)
 			return false;
-		const size_t row_bytes = static_cast<size_t>(layered_width) * 4;
-		for (UINT row = 0; row < layered_height; ++row)
-			std::memcpy(static_cast<unsigned char*>(layered_pixels) + row * row_bytes,
-				static_cast<const unsigned char*>(mapped.pData) + row * mapped.RowPitch, row_bytes);
-		Window::device_context->Unmap(layered_readback, 0);
-		RECT rect{};
-		if (!GetWindowRect(Window::hwnd, &rect))
+		if (layered_dirty_readback && dirty_readback_width >= width && dirty_readback_height >= height)
+			return true;
+
+		if (layered_dirty_readback)
+		{
+			layered_dirty_readback->Release();
+			layered_dirty_readback = nullptr;
+		}
+
+		// Round the staging area up so small ESP movements do not recreate it
+		// every frame. The mapped region is still limited to the dirty rectangle.
+		width = ((width + 63) / 64) * 64;
+		height = ((height + 63) / 64) * 64;
+		D3D11_TEXTURE2D_DESC texture{};
+		texture.Width = width;
+		texture.Height = height;
+		texture.MipLevels = 1;
+		texture.ArraySize = 1;
+		texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		texture.SampleDesc.Count = 1;
+		texture.Usage = D3D11_USAGE_STAGING;
+		texture.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		if (FAILED(Window::device->CreateTexture2D(&texture, nullptr, &layered_dirty_readback)))
+		{
+			layered_dirty_readback = nullptr;
+			dirty_readback_width = dirty_readback_height = 0;
 			return false;
-		POINT destination{ rect.left, rect.top };
-		POINT source{};
-		SIZE size{ static_cast<LONG>(layered_width), static_cast<LONG>(layered_height) };
+		}
+		dirty_readback_width = width;
+		dirty_readback_height = height;
+		return true;
+	}
+
+	bool UpdateLayeredRegion(const overlay_damage::Rect& damage, bool full)
+	{
+		if (full)
+		{
+			Window::device_context->CopyResource(layered_readback, layered_target);
+			D3D11_MAPPED_SUBRESOURCE mapped{};
+			if (FAILED(Window::device_context->Map(layered_readback, 0, D3D11_MAP_READ, 0, &mapped)))
+				return false;
+			const size_t row_bytes = static_cast<size_t>(layered_width) * 4;
+			for (UINT row = 0; row < layered_height; ++row)
+				std::memcpy(static_cast<unsigned char*>(layered_pixels) + row * row_bytes,
+					static_cast<const unsigned char*>(mapped.pData) + row * mapped.RowPitch, row_bytes);
+			Window::device_context->Unmap(layered_readback, 0);
+		}
+		else
+		{
+			const UINT width = static_cast<UINT>(damage.Width());
+			const UINT height = static_cast<UINT>(damage.Height());
+			if (!CreateDirtyReadback(width, height))
+				return false;
+			D3D11_BOX source_box{
+				static_cast<UINT>(damage.left),
+				static_cast<UINT>(damage.top),
+				0,
+				static_cast<UINT>(damage.right),
+				static_cast<UINT>(damage.bottom),
+				1
+			};
+			Window::device_context->CopySubresourceRegion(
+				layered_dirty_readback, 0, 0, 0, 0, layered_target, 0, &source_box);
+			D3D11_MAPPED_SUBRESOURCE mapped{};
+			if (FAILED(Window::device_context->Map(layered_dirty_readback, 0, D3D11_MAP_READ, 0, &mapped)))
+				return false;
+			const size_t row_bytes = static_cast<size_t>(width) * 4;
+			for (UINT row = 0; row < height; ++row)
+				std::memcpy(
+					static_cast<unsigned char*>(layered_pixels)
+						+ (damage.top + row) * static_cast<size_t>(layered_width) * 4
+						+ damage.left * 4,
+					static_cast<const unsigned char*>(mapped.pData) + row * mapped.RowPitch,
+					row_bytes);
+			Window::device_context->Unmap(layered_dirty_readback, 0);
+		}
+
 		BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-		if (!UpdateLayeredWindow(Window::hwnd, nullptr, &destination, &size, layered_dc, &source, 0, &blend, ULW_ALPHA))
+		UPDATELAYEREDWINDOWINFO info{};
+		info.cbSize = sizeof(info);
+		info.hdcSrc = layered_dc;
+		info.pblend = &blend;
+		info.dwFlags = ULW_ALPHA;
+		// Do not pass pptDst/psize here. Wine clears SWP_NOMOVE/SWP_NOSIZE
+		// whenever those fields are present, even when the values are
+		// unchanged. The renderer positions the window separately, so omitting
+		// them avoids a native window reorder on every single frame.
+		RECT dirty{ damage.left, damage.top, damage.right, damage.bottom };
+		if (!full)
+			info.prcDirty = &dirty;
+		if (!UpdateLayeredWindowIndirect(Window::hwnd, &info))
 			return false;
-		if (!Window::frame_ready)
+
+		if (!full)
+			Window::layered_partial_valid = true;
+		Window::frame_ready = true;
+		Window::SetVisible(Window::visibility_requested);
+		return true;
+	}
+
+	bool GetDrawDamage(int width, int height, overlay_damage::Rect& damage)
+	{
+		const ImDrawData* draw = ImGui::GetDrawData();
+		if (!draw || draw->CmdListsCount <= 0)
+			return false;
+
+		float min_x = static_cast<float>(INT_MAX);
+		float min_y = static_cast<float>(INT_MAX);
+		float max_x = static_cast<float>(INT_MIN);
+		float max_y = static_cast<float>(INT_MIN);
+		bool any = false;
+		for (int list_index = 0; list_index < draw->CmdListsCount; ++list_index)
+		{
+			const ImDrawList* list = draw->CmdLists[list_index];
+			for (const ImDrawVert& vertex : list->VtxBuffer)
+			{
+				if (!std::isfinite(vertex.pos.x) || !std::isfinite(vertex.pos.y))
+					continue;
+				min_x = std::min(min_x, vertex.pos.x);
+				min_y = std::min(min_y, vertex.pos.y);
+				max_x = std::max(max_x, vertex.pos.x);
+				max_y = std::max(max_y, vertex.pos.y);
+				any = true;
+			}
+		}
+		if (!any || max_x < 0.f || max_y < 0.f || min_x > static_cast<float>(width) || min_y > static_cast<float>(height))
+			return false;
+
+		const auto clamp_x = [width](float value) {
+			return std::max(-4.f, std::min(value, static_cast<float>(width) + 4.f));
+		};
+		const auto clamp_y = [height](float value) {
+			return std::max(-4.f, std::min(value, static_cast<float>(height) + 4.f));
+		};
+		overlay_damage::Rect bounds{
+			static_cast<int>(std::floor(clamp_x(min_x))),
+			static_cast<int>(std::floor(clamp_y(min_y))),
+			static_cast<int>(std::ceil(clamp_x(max_x))) + 1,
+			static_cast<int>(std::ceil(clamp_y(max_y))) + 1
+		};
+		damage = overlay_damage::Clamp(bounds, width, height, 2);
+		return !damage.Empty();
+	}
+
+	bool PresentLayeredFrame()
+	{
+		const int width = static_cast<int>(layered_width);
+		const int height = static_cast<int>(layered_height);
+		const bool first_frame = !Window::frame_ready;
+		overlay_damage::Rect current{};
+		const bool has_current = GetDrawDamage(width, height, current);
+
+		bool full = Window::force_full_update || !Window::frame_ready;
+		overlay_damage::Rect damage{};
+		if (full)
+		{
+			damage = has_current ? current : overlay_damage::Rect{ 0, 0, width, height };
+		}
+		else
+		{
+			damage = overlay_damage::Union(has_last_damage ? last_damage : overlay_damage::Rect{}, has_current ? current : overlay_damage::Rect{});
+			if (damage.Empty())
+			{
+				Window::SetVisible(Window::visibility_requested);
+				return true;
+			}
+			full = overlay_damage::FullScreenIsCheaper(damage, width, height);
+		}
+
+		if (!UpdateLayeredRegion(damage, full))
+		{
+			// A partial update should never leave stale pixels behind. Retry with
+			// the complete surface before reporting a rendering failure.
+			if (full || !UpdateLayeredRegion({}, true))
+				return false;
+			damage = { 0, 0, width, height };
+			full = true;
+		}
+
+		if (first_frame)
 		{
 			size_t transparent = 0;
 			const auto* pixels = static_cast<const unsigned char*>(layered_pixels);
@@ -132,7 +313,9 @@ namespace
 			LOGF(INFO, "Host layered drawing active: {}x{}, {} transparent pixels of {}", layered_width, layered_height, transparent, count);
 		}
 		Window::frame_ready = true;
-		Window::SetVisible(Window::visibility_requested);
+		Window::force_full_update = false;
+		has_last_damage = has_current;
+		last_damage = has_current ? current : overlay_damage::Rect{};
 		return true;
 	}
 }
@@ -260,6 +443,7 @@ void Window::DestroyDevice()
 bool Window::SpawnWindow()
 {
 	frame_ready = false;
+	layered_partial_valid = false;
 	visibility_requested = true;
 	char requested[2]{};
 	layered_bitmap = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr
@@ -375,6 +559,7 @@ void Window::DestroyImGui()
 
 void Window::StartRender()
 {
+	frame_started = std::chrono::steady_clock::now();
 	// handle windows messages
 	MSG msg;
 	while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
@@ -419,13 +604,19 @@ void Window::EndRender()
 	ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 	if (layered_bitmap)
 	{
-		if (!PresentLayeredSurface())
+		if (!PresentLayeredFrame())
 		{
 			LOGF(FATAL, "Could not present the Host layered drawing (Windows error {})", GetLastError());
 			shouldRun = false;
 		}
-		if (vsync)
-			std::this_thread::sleep_for(16ms);
+		// UpdateLayeredWindow already synchronizes with the compositor on Wine.
+		// Never queue an unbounded number of updates: with VSync disabled the
+		// old loop could saturate a core and make the overlay trail the game.
+		const auto budget = std::chrono::milliseconds(vsync ? 8 : 4);
+		const auto deadline = frame_started + budget;
+		const auto now = std::chrono::steady_clock::now();
+		if (now < deadline)
+			std::this_thread::sleep_until(deadline);
 		return;
 	}
 
@@ -471,10 +662,18 @@ void Window::SetVisible(bool visible)
 	visibility_requested = visible;
 	if (layered_bitmap && !frame_ready)
 		return;
-	if (static_cast<bool>(IsWindowVisible(hwnd)) == visible)
+	const bool was_visible = static_cast<bool>(IsWindowVisible(hwnd));
+	if (was_visible == visible)
 		return;
+	if (visible)
+		force_full_update = true;
 	// SW_SHOW activates Wine's native window and causes an endless focus loop.
 	ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+}
+
+void Window::RequestFullFrame()
+{
+	force_full_update = true;
 }
 
 void Window::SetBounds(HWND window, RECT bounds) {
@@ -488,6 +687,7 @@ void Window::SetBounds(HWND window, RECT bounds) {
 	);
 
 	bounds = bounds;
+	RequestFullFrame();
 	UpdateWindow(window);
 }
 

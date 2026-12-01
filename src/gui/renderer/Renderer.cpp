@@ -9,6 +9,7 @@
 #include "gui/frontend/theme/Theme.hpp"
 #include <fstream>
 #include <filesystem>
+#include <cstdlib>
 
 bool Renderer::Init() {
     return GetInstance().InitImpl();
@@ -193,10 +194,7 @@ bool Renderer::HandleWindowOrder() {
     // Wine briefly clears its foreground HWND during fullscreen and activation.
     else if (!foreground)
         focused = isFocused;
-    const bool wasFocused = isFocused;
     isFocused = focused && !IsIconic(p->hwnd_);
-    if (isFocused && !wasFocused)
-        Window::SetTopMost(Window::hwnd);
 
     RECT client_rect;
     if (!GetClientRect(p->hwnd_, &client_rect))
@@ -212,22 +210,50 @@ bool Renderer::HandleWindowOrder() {
     if (screen_rect.right <= screen_rect.left || screen_rect.bottom <= screen_rect.top)
         return false;
     static RECT last_rect{};
-    if (memcmp(&screen_rect, &last_rect, sizeof(RECT)) == 0) {
+    static RECT candidate_rect{};
+    static ULONGLONG candidate_since = 0;
+    static bool initialized = false;
+    const auto close_enough = [](const RECT& a, const RECT& b) {
+        return std::abs(a.left - b.left) <= 2 && std::abs(a.top - b.top) <= 2
+            && std::abs(a.right - b.right) <= 2 && std::abs(a.bottom - b.bottom) <= 2;
+    };
+
+    if (initialized && close_enough(screen_rect, last_rect)) {
+        candidate_since = 0;
+        Window::SetVisible(isFocused);
+        return true;
+    }
+
+    const auto now = GetTickCount64();
+    if (!initialized || !close_enough(screen_rect, candidate_rect)) {
+        candidate_rect = screen_rect;
+        candidate_since = now;
+    }
+    // Fullscreen and borderless transitions report intermediate rectangles for
+    // a few frames. Wait for the client area to settle before moving the
+    // overlay; every extra SetWindowPos on Wine increments the native window
+    // level and forces the compositor to reorder the window.
+    if (!initialized || now - candidate_since < 80) {
         Window::SetVisible(isFocused);
         return true;
     }
 
     SetWindowPos(
         Window::hwnd,
-        HWND_TOPMOST,
+        nullptr,
         screen_rect.left,
         screen_rect.top,
         screen_rect.right - screen_rect.left,
         screen_rect.bottom - screen_rect.top,
-        SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOREDRAW
     );
 
     last_rect = screen_rect;
+    candidate_since = 0;
+    initialized = true;
+    Window::RequestFullFrame();
+    LOGF(INFO, "Overlay geometry updated: {}x{} at {},{}", screen_rect.right - screen_rect.left,
+        screen_rect.bottom - screen_rect.top, screen_rect.left, screen_rect.top);
     Window::SetVisible(isFocused);
 
     return true;

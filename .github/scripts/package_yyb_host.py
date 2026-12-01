@@ -66,7 +66,12 @@ report = {
     "version": VERSION,
     "commit": commit,
     "run_id": os.environ.get("GITHUB_RUN_ID"),
-    "tests": report["tests"] + ["Swift arm64 build", "Launcher runtime parser self-test", "Ad-hoc signature and DMG verification"],
+    "tests": report["tests"] + [
+        "Swift arm64 build",
+        "Launcher runtime parser self-test",
+        "Overlay damage regression test",
+        "Ad-hoc signature and DMG verification",
+    ],
     "remaining_validation": ["Native Right Shift and Command+P in Tencent YYB", "In-game flicker and fullscreen transitions"],
     "signing": "ad-hoc, not notarized",
     "sha256": checksums,

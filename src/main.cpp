@@ -188,7 +188,7 @@ namespace
 			valid = valid && GetClientRect(Window::hwnd, &client)
 				&& client.right == 192 && client.bottom == 144 && IsWindowVisible(Window::hwnd);
 		}
-		valid = valid && Window::shouldRun;
+		valid = valid && Window::shouldRun && Window::layered_partial_valid;
 		Window::DestroyImGui();
 		Window::DestroyDevice();
 		Window::DespawnWindow();

@@ -31,6 +31,7 @@ public:
 	static bool vsync;
 	inline static bool layered_bitmap = false;
 	inline static bool layered_transparency_valid = false;
+	inline static bool layered_partial_valid = false;
 	static HWND hwnd;
 	static HWND viewport;
 	static WNDCLASSEX wc;
@@ -41,8 +42,10 @@ public:
 	static void SetTopMost(HWND window, bool up_down = true);
 	static void SetClickthrough(HWND window, bool clickthrough = true);
 	static void SetVisible(bool visible);
+	static void RequestFullFrame();
 	inline static bool visibility_requested = true;
 	inline static bool frame_ready = false;
+	inline static bool force_full_update = true;
 	static void SetBounds(HWND window, RECT bounds);
 	static bool SetAffinity(HWND window, WindowAffinity afi);
 	static void SetForeground(HWND window);

@@ -39,8 +39,9 @@ bool Cache::RefreshImpl() {
     if (now - last < (cfg::dev::cache_refresh_rate * 1ms)) 
         return true;
 #else
-    // Just refresh every 5ms good for most people
-    if (now - last < 5ms) 
+    // Keep player positions and bones close to the frame being drawn. The
+    // renderer only copies damaged pixels now, so this is affordable.
+    if (now - last < 2ms)
         return true; // All good
 #endif
 

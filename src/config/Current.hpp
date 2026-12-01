@@ -159,7 +159,7 @@ namespace cfg {
 	namespace dev {
 		inline bool console = true;
 		inline int open_menu_key = false;
-		inline int cache_refresh_rate = 5;
+		inline int cache_refresh_rate = 2;
 		inline bool force_show_flags = false;
 	}
 }
