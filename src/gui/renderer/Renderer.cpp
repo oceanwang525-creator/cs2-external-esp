@@ -32,9 +32,16 @@ bool Renderer::IsFocused() {
 }
 
 bool Renderer::InitImpl() {
-    if (!Window::SpawnWindow(Engine::GetProcess()->hwnd_)) {
-        LOGF(FATAL, "Failed to create window");
-        return false;
+    const HWND owner = Engine::GetProcess()->hwnd_;
+    if (!Window::SpawnWindow(owner)) {
+        LOGF(WARNING, "Overlay creation failed; retrying in compatibility window mode");
+        if (Window::hwnd)
+            Window::DespawnWindow();
+        SetEnvironmentVariableA("CS2_HOST_SAFE_WINDOW", "1");
+        if (!Window::SpawnWindow(nullptr)) {
+            LOGF(FATAL, "Failed to create window");
+            return false;
+        }
     }
 
     if (!Window::CreateDevice()) {

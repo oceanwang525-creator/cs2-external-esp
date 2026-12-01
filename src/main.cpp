@@ -276,7 +276,7 @@ int main(int argc, char** argv)
 
 	if (!Engine::Init()) {
 		LOGF(FATAL, "Engine failed to initialize, cannot continue execution");
-		result = 1;
+		result = 2;
 		goto exit;
 	}
 
@@ -299,7 +299,7 @@ int main(int argc, char** argv)
 
 	if (!Renderer::Init()) {
 		LOGF(FATAL, "Renderer failed to initialize, cannot continue execution");
-		result = 1;
+		result = 3;
 		goto exit;
 	}
 

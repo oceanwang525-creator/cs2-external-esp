@@ -33,6 +33,7 @@ public:
 	inline static bool layered_bitmap = false;
 	inline static bool layered_transparency_valid = false;
 	inline static bool layered_partial_valid = false;
+	inline static bool safe_window = false;
 	static HWND hwnd;
 	static HWND viewport;
 	static WNDCLASSEX wc;

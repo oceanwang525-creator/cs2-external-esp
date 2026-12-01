@@ -28,14 +28,21 @@ contents = staging / "CS2 YYB Host.app/Contents"
 (contents / "MacOS").mkdir(parents=True)
 (contents / "Resources/host").mkdir(parents=True)
 executable = contents / "MacOS/cs2-yyb-host"
-subprocess.run(["swiftc", "-O", "-target", "arm64-apple-macos13.0", str(ROOT / "host/macos/Launcher.swift"),
-                "-o", str(executable)], check=True)
+subprocess.run([
+    "swiftc", "-O", "-target", "arm64-apple-macos13.0",
+    str(ROOT / "host/macos/Launcher.swift"),
+    str(ROOT / "host/macos/SetupAssistant.swift"),
+    str(ROOT / "host/macos/main.swift"),
+    "-o", str(executable)
+], check=True)
 subprocess.run([str(executable), "--launcher-self-test"], check=True)
 with zipfile.ZipFile(host_zip) as archive:
     for name in ["cs2-external-esp.exe", "scripts/themes.sl", "LICENSE"]:
         destination = contents / "Resources/host" / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(archive.read(name))
+shutil.copy2(ROOT / "host/default-config.json", contents / "Resources/host/default-config.json")
+json.loads((ROOT / "host/default-config.json").read_text())
 plist = {
     "CFBundleIdentifier": "local.research.cs2-yyb-host",
     "CFBundleName": "CS2 YYB Host",
@@ -50,7 +57,10 @@ plist = {
     "NSHighResolutionCapable": True,
 }
 (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
-shutil.copy2(ROOT / "viewer/assets/AppIcon.icns", contents / "Resources/AppIcon.icns")
+icon = ROOT / "host/assets/AppIcon.icns"
+if not icon.exists():
+    icon = ROOT / "viewer/assets/AppIcon.icns"
+shutil.copy2(icon, contents / "Resources/AppIcon.icns")
 shutil.copy2(ROOT / "host/README.md", staging / "使用说明.md")
 shutil.copy2(ROOT / "LICENSE", staging / "LICENSE.txt")
 (staging / "Applications").symlink_to("/Applications", target_is_directory=True)
@@ -61,7 +71,23 @@ package = OUTPUT / f"CS2-YYB-Host-arm64-{VERSION}.dmg"
 subprocess.run(["hdiutil", "create", "-volname", f"CS2 YYB Host {VERSION}", "-srcfolder", str(staging),
                 "-format", "UDZO", "-ov", str(package)], check=True)
 subprocess.run(["hdiutil", "verify", str(package)], check=True)
-checksums = {package.name: hashlib.sha256(package.read_bytes()).hexdigest()}
+package_root = ROOT / "build/yyb-host-pkg-root"
+if package_root.exists():
+    shutil.rmtree(package_root)
+package_root.mkdir(parents=True)
+shutil.copytree(staging / "CS2 YYB Host.app", package_root / "CS2 YYB Host.app", symlinks=True)
+installer = OUTPUT / f"CS2-YYB-Host-arm64-{VERSION}.pkg"
+subprocess.run([
+    "pkgbuild", "--root", str(package_root),
+    "--identifier", "local.research.cs2-yyb-host",
+    "--version", VERSION,
+    "--install-location", "/Applications",
+    str(installer)
+], check=True)
+checksums = {
+    package.name: hashlib.sha256(package.read_bytes()).hexdigest(),
+    installer.name: hashlib.sha256(installer.read_bytes()).hexdigest(),
+}
 report = {
     "version": VERSION,
     "commit": commit,
@@ -70,9 +96,14 @@ report = {
         "Swift arm64 build",
         "Launcher runtime parser self-test",
         "Overlay damage regression test",
-        "Ad-hoc signature and DMG verification",
+        "Default profile schema validation",
+        "Ad-hoc signature, DMG verification and PKG build",
     ],
-    "remaining_validation": ["Native Right Shift and Command+P in Tencent YYB", "In-game flicker and fullscreen transitions"],
+    "remaining_validation": [
+        "One-click setup assistant with live Tencent YYB/Steam/CS2",
+        "Native Right Shift and Command+P in Tencent YYB",
+        "In-game flicker and fullscreen transitions",
+    ],
     "signing": "ad-hoc, not notarized",
     "sha256": checksums,
 }

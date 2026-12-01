@@ -207,6 +207,45 @@ func gameRuntime(requireGame: Bool = true) throws -> (environment: [String: Stri
     throw LauncherError.message("找到了 CS2，但未找到应用宝的 Steam 运行环境。请从应用宝重新启动游戏。")
 }
 
+func supportDirectory() throws -> URL {
+    try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        .appendingPathComponent("CS2 YYB Host", isDirectory: true)
+}
+
+func ensureSupportFiles(resources: URL) throws -> URL {
+    let support = try supportDirectory()
+    let scripts = support.appendingPathComponent("scripts", isDirectory: true)
+    try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+
+    let theme = scripts.appendingPathComponent("themes.sl")
+    if !FileManager.default.fileExists(atPath: theme.path) {
+        try FileManager.default.copyItem(at: resources.appendingPathComponent("host/scripts/themes.sl"), to: theme)
+    }
+
+    // The one-click setup creates a complete, non-session-specific profile.
+    // Existing user settings are left alone; only a missing or broken file is repaired.
+    let config = support.appendingPathComponent("config.json")
+    let defaultConfig = resources.appendingPathComponent("host/default-config.json")
+    var needsDefault = !FileManager.default.fileExists(atPath: config.path)
+    if !needsDefault {
+        do {
+            let data = try Data(contentsOf: config)
+            _ = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            needsDefault = true
+        }
+    }
+    if needsDefault, FileManager.default.fileExists(atPath: defaultConfig.path) {
+        if FileManager.default.fileExists(atPath: config.path) {
+            let backup = support.appendingPathComponent("config.invalid.json")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.moveItem(at: config, to: backup)
+        }
+        try FileManager.default.copyItem(at: defaultConfig, to: config)
+    }
+    return support
+}
+
 func selfTest() throws {
     var sample = Data()
     var count: Int32 = 2
@@ -233,14 +272,7 @@ func runHost(arguments: [String]) throws -> Int32 {
     guard FileManager.default.fileExists(atPath: executable.path) else {
         throw LauncherError.message("安装包中缺少 Host 程序，请重新安装此版本。")
     }
-    let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        .appendingPathComponent("CS2 YYB Host", isDirectory: true)
-    let scripts = support.appendingPathComponent("scripts", isDirectory: true)
-    try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
-    let theme = scripts.appendingPathComponent("themes.sl")
-    if !FileManager.default.fileExists(atPath: theme.path) {
-        try FileManager.default.copyItem(at: resources.appendingPathComponent("host/scripts/themes.sl"), to: theme)
-    }
+    let support = try ensureSupportFiles(resources: resources)
 
     let diagnostic = arguments.contains("--probe-game") || arguments.contains("--help") || arguments.contains("--render-self-test")
     let lock = open(support.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
@@ -270,6 +302,7 @@ func runHost(arguments: [String]) throws -> Int32 {
         let log = support.appendingPathComponent("runtime.log")
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let handle = try FileHandle(forWritingTo: log)
+        try handle.truncate(atOffset: 0)
         defer { try? handle.close() }
         process.standardOutput = handle
         process.standardError = handle
@@ -281,12 +314,24 @@ func runHost(arguments: [String]) throws -> Int32 {
             process.terminationHandler = { child in
                 DispatchQueue.main.async {
                     if !controller.requestedQuit && child.terminationStatus != 0 {
+                        let reason: String
+                        switch child.terminationStatus {
+                        case 2:
+                            reason = "没有找到可读取的 CS2。请从应用宝启动游戏，进入主菜单后再试。"
+                        case 3:
+                            reason = "叠加窗口初始化失败。请先把游戏切到窗口化，再重新打开 Host。"
+                        default:
+                            reason = "Windows Host 异常退出。"
+                        }
                         let alert = NSAlert()
                         alert.messageText = "CS2 应用宝 Host"
-                        alert.informativeText = "Host 已退出，退出码 \(child.terminationStatus)。请查看 ~/Library/Application Support/CS2 YYB Host/runtime.log。"
-                        alert.addButton(withTitle: "好")
+                        alert.informativeText = "\(reason)\n\n退出码 \(child.terminationStatus)。日志：~/Library/Application Support/CS2 YYB Host/runtime.log"
+                        alert.addButton(withTitle: "打开日志")
+                        alert.addButton(withTitle: "关闭")
                         application.activate(ignoringOtherApps: true)
-                        alert.runModal()
+                        if alert.runModal() == .alertFirstButtonReturn {
+                            NSWorkspace.shared.open(support.appendingPathComponent("runtime.log"))
+                        }
                     }
                     application.terminate(nil)
                 }
@@ -303,30 +348,4 @@ func runHost(arguments: [String]) throws -> Int32 {
         process.waitUntilExit()
     }
     return process.terminationStatus
-}
-
-do {
-    let arguments = Array(CommandLine.arguments.dropFirst())
-    if arguments == ["--launcher-self-test"] {
-        try selfTest()
-        exit(0)
-    }
-    let status = try runHost(arguments: arguments)
-    if status != 0 && arguments.isEmpty {
-        throw LauncherError.message("Host 已退出，退出码 \(status)。运行日志保存在 ~/Library/Application Support/CS2 YYB Host/runtime.log。")
-    }
-    exit(status)
-} catch {
-    if CommandLine.arguments.count > 1 {
-        fputs("\(error.localizedDescription)\n", stderr)
-    } else {
-        NSApplication.shared.setActivationPolicy(.accessory)
-        let alert = NSAlert()
-        alert.messageText = "CS2 应用宝 Host"
-        alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "好")
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-    exit(1)
 }

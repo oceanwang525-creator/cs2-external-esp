@@ -445,6 +445,9 @@ bool Window::SpawnWindow(HWND owner)
 	frame_ready = false;
 	layered_partial_valid = false;
 	visibility_requested = true;
+	char safe_mode[2]{};
+	safe_window = GetEnvironmentVariableA("CS2_HOST_SAFE_WINDOW", safe_mode, sizeof(safe_mode)) == 1
+		&& safe_mode[0] == '1';
 	char requested[2]{};
 	layered_bitmap = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr
 		|| (GetEnvironmentVariableA("CS2_LAYERED_BITMAP", requested, sizeof(requested)) == 1 && requested[0] == '1');
@@ -471,12 +474,13 @@ bool Window::SpawnWindow(HWND owner)
 	int height = GetSystemMetrics(SM_CYSCREEN);
 
 	hwnd = CreateWindowEx(
-		WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | (owner ? 0 : WS_EX_TOPMOST),
+		WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW
+			| ((owner && !safe_window) ? 0 : WS_EX_TOPMOST),
 		"wa",
 		"wa",
 		WS_POPUP | (layered_bitmap ? 0 : WS_VISIBLE),
 		0, 0, width, height,
-		owner,
+		(owner && !safe_window) ? owner : nullptr,
 		NULL,
 		wc.hInstance,
 		NULL
@@ -510,7 +514,7 @@ bool Window::SpawnWindow(HWND owner)
 
 void Window::SetOwner(HWND owner)
 {
-	if (!hwnd || !owner || owner == hwnd)
+	if (safe_window || !hwnd || !owner || owner == hwnd)
 		return;
 	const auto current = reinterpret_cast<HWND>(GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT));
 	if (current == owner)

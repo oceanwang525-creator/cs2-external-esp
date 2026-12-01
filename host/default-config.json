@@ -1,0 +1,230 @@
+{
+    "aimbot": {
+        "bone": 6,
+        "draw_fov": false,
+        "enabled": false,
+        "fov": 5.0,
+        "ignore_team": true,
+        "mode": 0,
+        "rcs": false,
+        "rcs_scale": 0.5,
+        "smooth": 0.30000001192092896,
+        "vis_check": false
+    },
+    "antiflash": {
+        "enabled": false
+    },
+    "bhop": {
+        "enabled": false
+    },
+    "enabled": true,
+    "esp": {
+        "armor": true,
+        "bomb": true,
+        "bomb_color": [
+            1.0,
+            0.8399999737739563,
+            0.0,
+            1.0
+        ],
+        "box": true,
+        "colors": {
+            "box_enemy": [
+                1.0,
+                0.0,
+                0.0,
+                0.5
+            ],
+            "box_team": [
+                0.0,
+                1.0,
+                0.28999999165534973,
+                0.5
+            ],
+            "flags": {
+                "blinded_enemy": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.800000011920929
+                ],
+                "blinded_team": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.5
+                ],
+                "c4_enemy": [
+                    1.0,
+                    0.8399999737739563,
+                    0.0,
+                    1.0
+                ],
+                "c4_team": [
+                    1.0,
+                    0.8399999737739563,
+                    0.0,
+                    1.0
+                ],
+                "defusing_enemy": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.800000011920929
+                ],
+                "defusing_team": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.5
+                ],
+                "reloading_enemy": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.800000011920929
+                ],
+                "reloading_team": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.5
+                ],
+                "scoped_enemy": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.800000011920929
+                ],
+                "scoped_team": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.5
+                ]
+            },
+            "skeleton_enemy": [
+                1.0,
+                0.0,
+                0.0,
+                0.5
+            ],
+            "skeleton_team": [
+                0.0,
+                1.0,
+                0.0,
+                0.5
+            ],
+            "tracer_enemy": [
+                1.0,
+                0.0,
+                0.0,
+                0.5
+            ],
+            "tracer_team": [
+                0.0,
+                1.0,
+                0.0,
+                0.5
+            ],
+            "tracker_enemy": [
+                1.0,
+                1.0,
+                1.0,
+                0.30000001192092896
+            ],
+            "tracker_team": [
+                1.0,
+                1.0,
+                1.0,
+                0.30000001192092896
+            ]
+        },
+        "flags": {
+            "ammo": false,
+            "defusing": false,
+            "flashed": false,
+            "has_c4": false,
+            "money": false,
+            "name": true,
+            "ping": true,
+            "reloading": false,
+            "scoped": false,
+            "weapon": false
+        },
+        "head_tracker": true,
+        "health": true,
+        "health_number": false,
+        "skeleton": true,
+        "spotted": false,
+        "team": true,
+        "tracers": false
+    },
+    "remote": {
+        "enabled": false,
+        "publish_names": true,
+        "publish_steam_ids": true,
+        "rate": 30,
+        "url": "wss://cs2.kjt.lol/ws"
+    },
+    "triggerbot": {
+        "delay": 90,
+        "enabled": false,
+        "ignore_team": true
+    },
+    "utils": {
+        "free_cpu": true,
+        "streamproof": false,
+        "vsync": false,
+        "watermark": true
+    },
+    "world": {
+        "bomb": {
+            "hud": false,
+            "location": true,
+            "pos": [
+                10.0,
+                300.0
+            ],
+            "timer": true
+        },
+        "crosshair": {
+            "enabled": false
+        },
+        "radar": {
+            "enabled": false,
+            "no_rotate": false,
+            "pos": [
+                10.0,
+                10.0
+            ],
+            "range": 2000.0,
+            "size": [
+                200.0,
+                200.0
+            ]
+        },
+        "spectators": {
+            "detailed": false,
+            "enabled": false,
+            "pos": [
+                10.0,
+                100.0
+            ],
+            "self_only": true
+        },
+        "velocity": {
+            "enabled": false,
+            "pos": [
+                10.0,
+                400.0
+            ],
+            "sample_length": 5.0,
+            "sample_rate": 35,
+            "size": [
+                400.0,
+                100.0
+            ]
+        }
+    }
+}
