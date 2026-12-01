@@ -172,7 +172,23 @@ namespace
 		Window::StartRender();
 		ImGui::GetBackgroundDrawList()->AddRectFilled({ 16.f, 16.f }, { 96.f, 96.f }, IM_COL32(255, 255, 255, 255));
 		Window::EndRender();
-		const bool valid = Window::shouldRun && Window::layered_transparency_valid;
+		bool valid = Window::shouldRun && Window::layered_transparency_valid;
+		Window::SetVisible(false);
+		Window::StartRender();
+		ImGui::GetBackgroundDrawList()->AddRectFilled({ 16.f, 16.f }, { 96.f, 96.f }, IM_COL32(255, 255, 255, 255));
+		Window::EndRender();
+		valid = valid && !IsWindowVisible(Window::hwnd);
+		Window::SetBounds(Window::hwnd, { 50, 50, 242, 194 });
+		Window::SetVisible(true);
+		for (int frame = 0; frame < 12; ++frame) {
+			Window::StartRender();
+			ImGui::GetBackgroundDrawList()->AddRectFilled({ 16.f, 16.f }, { 96.f, 96.f }, IM_COL32(255, 255, 255, 255));
+			Window::EndRender();
+			RECT client{};
+			valid = valid && GetClientRect(Window::hwnd, &client)
+				&& client.right == 192 && client.bottom == 144 && IsWindowVisible(Window::hwnd);
+		}
+		valid = valid && Window::shouldRun;
 		Window::DestroyImGui();
 		Window::DestroyDevice();
 		Window::DespawnWindow();

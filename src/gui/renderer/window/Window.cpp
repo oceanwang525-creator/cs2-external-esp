@@ -121,8 +121,7 @@ namespace
 		BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
 		if (!UpdateLayeredWindow(Window::hwnd, nullptr, &destination, &size, layered_dc, &source, 0, &blend, ULW_ALPHA))
 			return false;
-		static bool first_frame = true;
-		if (first_frame)
+		if (!Window::frame_ready)
 		{
 			size_t transparent = 0;
 			const auto* pixels = static_cast<const unsigned char*>(layered_pixels);
@@ -131,9 +130,9 @@ namespace
 				transparent += pixels[i * 4 + 3] == 0;
 			Window::layered_transparency_valid = transparent > 0 && transparent < count;
 			LOGF(INFO, "Host layered drawing active: {}x{}, {} transparent pixels of {}", layered_width, layered_height, transparent, count);
-			ShowWindow(Window::hwnd, SW_SHOWNOACTIVATE);
-			first_frame = false;
 		}
+		Window::frame_ready = true;
+		Window::SetVisible(Window::visibility_requested);
 		return true;
 	}
 }
@@ -260,6 +259,8 @@ void Window::DestroyDevice()
 
 bool Window::SpawnWindow()
 {
+	frame_ready = false;
+	visibility_requested = true;
 	char requested[2]{};
 	layered_bitmap = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr
 		|| (GetEnvironmentVariableA("CS2_LAYERED_BITMAP", requested, sizeof(requested)) == 1 && requested[0] == '1');
@@ -465,6 +466,17 @@ void Window::SetClickthrough(HWND window, bool clickthrough)
 	SetWindowLongPtr(window, GWL_EXSTYLE, style);
 }
 
+void Window::SetVisible(bool visible)
+{
+	visibility_requested = visible;
+	if (layered_bitmap && !frame_ready)
+		return;
+	if (static_cast<bool>(IsWindowVisible(hwnd)) == visible)
+		return;
+	// SW_SHOW activates Wine's native window and causes an endless focus loop.
+	ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+}
+
 void Window::SetBounds(HWND window, RECT bounds) {
 	SetWindowPos(
 		window,
@@ -536,16 +548,6 @@ LRESULT CALLBACK window_procedure(HWND window, UINT msg, WPARAM wParam, LPARAM l
 		if ((wParam & 0xfff0) == SC_KEYMENU) // Disable ALT application menu (imgui uses it in their example :shrug:)
 			return 0;
 		break;
-	case WM_KEYUP:
-	{
-		bool toggle_key = wParam == VK_INSERT || wParam == VK_SHIFT && ((wParam >> 16) & 0xFF) == 0x36;
-
-		if (toggle_key) {
-			Window::renderMenu = !Window::renderMenu;
-			LOGF(VERBOSE, "Toggle key has been captured, toggling renderMenu state");
-		}
-		break;
-	}
 	case WM_DESTROY: // We dont handle this event
 		LOGF(VERBOSE, "Window procedure WM_DESTROY event triggered"); // We dont want to exit if a child window is closed, as they are when changing tabs
 		break;

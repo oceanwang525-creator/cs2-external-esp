@@ -793,8 +793,9 @@ void Menu::RenderStartupHelpImpl() {
 	if (Renderer::IsOpen())
 		has_opened_menu = true;
 
-	auto help = "To OPEN the menu, Use Insert or Right Shift keys"
-		"\n\t\t\t\tTo CLOSE, press the End key";
+	const char* help = Window::layered_bitmap
+		? "Menu: Right Shift / Command+P / CS2 Host menu bar\nExit: CS2 Host menu bar / End"
+		: "To OPEN the menu, Use Insert or Right Shift keys\n\t\t\t\tTo CLOSE, press the End key";
 	auto size = ImGui::CalcTextSize(help);
 
 	d->AddText(

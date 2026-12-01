@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Darwin
 import Foundation
 
@@ -15,17 +16,95 @@ enum LauncherError: LocalizedError {
 final class HostMenu: NSObject {
     let process: Process
     var requestedQuit = false
+    private let gamePID: Int32?
+    private let controlURL: URL
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var timer: Timer?
+    private var handler: EventHandlerRef?
+    private var hotKey: EventHotKeyRef?
+    private var heartbeat: UInt64 = 0
+    private var commands: UInt64 = 0
+    private var shiftWasDown = false
+    private var lastFocus = false
+    private var lastWrite = Date.distantPast
 
-    init(process: Process) {
+    init(process: Process, gamePID: Int32?, controlURL: URL) {
         self.process = process
+        self.gamePID = gamePID
+        self.controlURL = controlURL
         super.init()
         item.button?.title = "CS2 Host"
         let menu = NSMenu()
+        let toggle = NSMenuItem(title: "显示／隐藏辅助菜单", action: #selector(toggleMenu), keyEquivalent: "p")
+        toggle.keyEquivalentModifierMask = [.command]
+        toggle.target = self
+        menu.addItem(toggle)
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出 Host", action: #selector(stopHost), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
+
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
+            guard let context else { return OSStatus(eventNotHandledErr) }
+            Unmanaged<HostMenu>.fromOpaque(context).takeUnretainedValue().toggleMenu()
+            return noErr
+        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.updateControl() }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        updateControl()
+    }
+
+    deinit {
+        timer?.invalidate()
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+
+    private func gameIsFocused() -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return lastFocus }
+        let pid = front.processIdentifier
+        return pid == gamePID || pid == process.processIdentifier || pid == getpid()
+            || front.bundleIdentifier == "com.tencent.yybmac.app.com.tencent.macexe.com.steampowered.steam.730"
+    }
+
+    private func writeControl(focused: Bool) {
+        heartbeat += 1
+        let text = "CS2HC1 \(heartbeat) \(commands) \(focused ? 1 : 0)\n"
+        do {
+            try Data(text.utf8).write(to: controlURL, options: .atomic)
+            lastWrite = Date()
+        } catch {
+            NSLog("Host control update failed: %@", error.localizedDescription)
+        }
+    }
+
+    private func updateControl() {
+        let focused = gameIsFocused()
+        if focused && hotKey == nil {
+            let key = EventHotKeyID(signature: 0x43533248, id: 1)
+            RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(cmdKey), key, GetApplicationEventTarget(), 0, &hotKey)
+        } else if !focused, let registered = hotKey {
+            UnregisterEventHotKey(registered)
+            hotKey = nil
+        }
+        let shiftDown = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_RightShift))
+        if focused && shiftDown && !shiftWasDown {
+            commands += 1
+            writeControl(focused: true)
+        }
+        shiftWasDown = shiftDown
+        if focused != lastFocus || Date().timeIntervalSince(lastWrite) >= 0.1 {
+            writeControl(focused: focused)
+        }
+        lastFocus = focused
+    }
+
+    @objc func toggleMenu() {
+        commands += 1
+        writeControl(focused: true)
     }
 
     @objc func stopHost() {
@@ -92,7 +171,7 @@ func runtimeEnvironment(pid: Int32) throws -> [String: String] {
     return try parseEnvironment(data.prefix(size))
 }
 
-func gameRuntime(requireGame: Bool = true) throws -> [String: String] {
+func gameRuntime(requireGame: Bool = true) throws -> (environment: [String: String], gamePID: Int32?) {
     let process = Process()
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -102,7 +181,8 @@ func gameRuntime(requireGame: Bool = true) throws -> [String: String] {
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     process.waitUntilExit()
     let rows = text.split(separator: "\n").map { $0.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }) }
-    guard !requireGame || rows.contains(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") }) else {
+    let game = rows.first(where: { $0.count == 2 && $0[1].hasSuffix("\\cs2.exe") })
+    guard !requireGame || game != nil else {
         throw LauncherError.message("请先通过腾讯应用宝启动 CS2，进入主菜单后再打开本程序。")
     }
     for row in rows where row.count == 2 && row[1].contains("/com.tencent.yybmac.wine.engine/links/steam.exe") {
@@ -111,7 +191,7 @@ func gameRuntime(requireGame: Bool = true) throws -> [String: String] {
               let prefix = environment["WINEPREFIX"],
               FileManager.default.isExecutableFile(atPath: loader),
               FileManager.default.fileExists(atPath: prefix) else { continue }
-        return environment
+        return (environment, game.flatMap { Int32($0[0]) })
     }
     throw LauncherError.message("找到了 CS2，但未找到应用宝的 Steam 运行环境。请从应用宝重新启动游戏。")
 }
@@ -135,7 +215,8 @@ func selfTest() throws {
 }
 
 func runHost(arguments: [String]) throws -> Int32 {
-    let runtime = try gameRuntime(requireGame: !arguments.contains("--render-self-test"))
+    let context = try gameRuntime(requireGame: !arguments.contains("--render-self-test"))
+    let runtime = context.environment
     let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
     let executable = resources.appendingPathComponent("host/cs2-external-esp.exe")
     guard FileManager.default.fileExists(atPath: executable.path) else {
@@ -155,7 +236,12 @@ func runHost(arguments: [String]) throws -> Int32 {
     guard lock >= 0 else { throw LauncherError.message("无法创建 Host 运行锁。") }
     defer { close(lock) }
     if !diagnostic && flock(lock, LOCK_EX | LOCK_NB) != 0 {
-        throw LauncherError.message("应用宝 Host 已在运行。使用右 Shift 打开辅助菜单，或通过菜单栏 CS2 Host 退出。")
+        throw LauncherError.message("应用宝 Host 已在运行。使用右 Shift、Command+P 或菜单栏 CS2 Host 打开辅助菜单。")
+    }
+
+    let controlURL = support.appendingPathComponent("host-control.txt")
+    if !diagnostic {
+        try Data("CS2HC1 1 0 1\n".utf8).write(to: controlURL, options: .atomic)
     }
 
     let process = Process()
@@ -163,6 +249,7 @@ func runHost(arguments: [String]) throws -> Int32 {
     environment.merge(runtime) { _, runtimeValue in runtimeValue }
     environment["WINEDEBUG"] = "-all"
     environment["CS2_LAYERED_BITMAP"] = "1"
+    if !diagnostic { environment["CS2_HOST_CONTROL"] = "Y:" + controlURL.path }
     process.environment = environment
     process.executableURL = URL(fileURLWithPath: runtime["WINE_LOADER_PATH"]!)
     process.arguments = ["-package", "com.tencent.macexe.com.steampowered.steam", executable.path]
@@ -179,7 +266,7 @@ func runHost(arguments: [String]) throws -> Int32 {
         if arguments.isEmpty {
             let application = NSApplication.shared
             application.setActivationPolicy(.accessory)
-            let controller = HostMenu(process: process)
+            let controller = HostMenu(process: process, gamePID: context.gamePID, controlURL: controlURL)
             process.terminationHandler = { child in
                 DispatchQueue.main.async {
                     if !controller.requestedQuit && child.terminationStatus != 0 {

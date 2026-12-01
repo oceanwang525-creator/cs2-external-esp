@@ -42,6 +42,8 @@ uint32_t pProcess::FindProcessIdByWindowName(const char* WindowName)
 
 HWND pProcess::GetWindowHandleFromProcessId(DWORD ProcessId) {
 	HWND hwnd = NULL;
+	HWND best = NULL;
+	long long bestArea = 0;
 	do {
 		hwnd = FindWindowEx(NULL, hwnd, NULL, NULL);
 		DWORD pid = 0;
@@ -49,12 +51,18 @@ HWND pProcess::GetWindowHandleFromProcessId(DWORD ProcessId) {
 		if (pid == ProcessId) {
 			TCHAR windowTitle[MAX_PATH];
 			GetWindowText(hwnd, windowTitle, MAX_PATH);
-			if (IsWindowVisible(hwnd) && windowTitle[0] != '\0') {
-				return hwnd;
+			RECT client{};
+			if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && windowTitle[0] != '\0'
+				&& GetClientRect(hwnd, &client)) {
+				const auto area = static_cast<long long>(client.right) * client.bottom;
+				if (area > bestArea) {
+					best = hwnd;
+					bestArea = area;
+				}
 			}
 		}
 	} while (hwnd != NULL);
-	return NULL; // No main window found for the given process ID
+	return best;
 }
 
   bool pProcess::AttachProcess(const char* ProcessName)

@@ -40,6 +40,9 @@ public:
 
 	static void SetTopMost(HWND window, bool up_down = true);
 	static void SetClickthrough(HWND window, bool clickthrough = true);
+	static void SetVisible(bool visible);
+	inline static bool visibility_requested = true;
+	inline static bool frame_ready = false;
 	static void SetBounds(HWND window, RECT bounds);
 	static bool SetAffinity(HWND window, WindowAffinity afi);
 	static void SetForeground(HWND window);

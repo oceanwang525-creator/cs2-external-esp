@@ -7,6 +7,8 @@
 #include "gui/frontend/overlays/Overlays.hpp"
 #include "core/scripting/Scripting.hpp"
 #include "gui/frontend/theme/Theme.hpp"
+#include <fstream>
+#include <filesystem>
 
 bool Renderer::Init() {
     return GetInstance().InitImpl();
@@ -73,19 +75,19 @@ void Renderer::DestroyImpl() {
 
 void Renderer::ThreadImpl() {
     while (isRunning) {
+        ReadNativeControl();
+        HandleWindowOrder();
+        if (!isRunning)
+            break;
+        HandleState();
+        if (!isRunning)
+            break;
         Render();
 		if (!Window::shouldRun)
 		{
 			isRunning = false;
 			break;
 		}
-
-        // If the game is not focused dont do states, 
-        // or will start focusing game & overlay
-        if (this->isFocused && HandleState())
-            continue; // It will cause flickering if we handle window order after window closes
-
-        HandleWindowOrder();
     }
 
     // Once exited, destroy everything
@@ -115,11 +117,15 @@ bool Renderer::HandleState() {
     static bool was_holding = false;
 
     bool pressed_insert = (GetAsyncKeyState(VK_INSERT) & 0x8000);
-    bool pressed_rshift = (GetAsyncKeyState(VK_RSHIFT) & 0x8000);
+    // Native input avoids Wine losing modifier state when focus crosses apps.
+    bool pressed_rshift = !nativeControl.IsActive(GetTickCount64())
+        && (GetAsyncKeyState(VK_RSHIFT) & 0x8000);
 
     bool pressed_end = (GetAsyncKeyState(VK_END) & 0x8000);
 
-    bool should_toggle = !was_holding && (pressed_insert || pressed_rshift);
+    bool native_toggle = nativeControl.TakeToggle();
+    bool should_toggle = native_toggle || (isFocused && !was_holding && (pressed_insert || pressed_rshift));
+    pressed_end = isFocused && pressed_end;
 
     if (should_toggle || pressed_end) { // Toggle when pressing end to trigger the config save :v
         this->isOpen = !isOpen;
@@ -132,7 +138,7 @@ bool Renderer::HandleState() {
             SetForegroundWindow(Engine::GetProcess()->hwnd_);
 
         Window::SetClickthrough(Window::hwnd, !this->isOpen);
-        LOGF(VERBOSE, "Captured global VK_INSERT or VK_RSHIFT, toggling menu state to {}", this->isOpen);
+        LOGF(INFO, "Host menu {}", this->isOpen ? "opened" : "closed");
 
         // Not the best way, but wont bother the user
         // As far as i know, no one has complained about the config saving system :D
@@ -146,43 +152,51 @@ bool Renderer::HandleState() {
     return should_toggle;
 }
 
+void Renderer::ReadNativeControl() {
+    static std::uint64_t lastRead = 0;
+    const auto now = GetTickCount64();
+    if (now - lastRead < 25)
+        return;
+    lastRead = now;
+    wchar_t path[32768]{};
+    const auto length = GetEnvironmentVariableW(L"CS2_HOST_CONTROL", path, 32768);
+    if (!length || length >= 32768)
+        return;
+    std::ifstream file{ std::filesystem::path(path) };
+    std::string line;
+    if (std::getline(file, line))
+        nativeControl.Update(line, now);
+}
+
 bool Renderer::HandleWindowOrder() {
     auto p = Engine::GetProcess();
 
-    if (!p || (!p->hwnd_ && !p->UpdateHWND()))
+    if (!p)
         return false;
 
-    // Check if game window is still valid, if not, most likely game closed
-    if (!IsWindow(p->hwnd_))
-        this->isRunning = false;
+    // Fullscreen transitions can replace the game HWND without exiting CS2.
+    if ((!IsWindow(p->hwnd_) || !IsWindowVisible(p->hwnd_)) && !p->UpdateHWND()) {
+        Window::SetVisible(false);
+        isFocused = false;
+        DWORD exitCode = 0;
+        if (GetExitCodeProcess(p->handle_, &exitCode) && exitCode != STILL_ACTIVE)
+            isRunning = false;
+        return false;
+    }
 
-    static bool overlay_visible = true;
     auto foreground = GetForegroundWindow();
-    this->isFocused = (foreground == Window::hwnd || foreground == p->hwnd_);
-
-    if (!this->isFocused && overlay_visible) {
-        LOGF(VERBOSE, "Hiding overlay window as the game its not focused");
-        ShowWindow(Window::hwnd, SW_HIDE);
-        overlay_visible = false;
-        return true;
-    }
-
-    if (!overlay_visible && this->isFocused) {  
-        LOGF(VERBOSE, "Showing overlay window as the game is focused");
-        ShowWindow(Window::hwnd, SW_SHOW);
-        overlay_visible = true;
-        return true;
-    }
-
-    static RECT last_rect = { 0, 0, 0, 0 };
-
-    RECT window_rect;
-    if (!GetWindowRect(p->hwnd_, &window_rect))
-        return false;
-
-    // All good, no movements from the client
-    if (memcmp(&window_rect, &last_rect, sizeof(RECT)) == 0)
-        return true;
+    DWORD foregroundPid = 0;
+    GetWindowThreadProcessId(foreground, &foregroundPid);
+    bool focused = foreground == Window::hwnd || foregroundPid == p->pid_;
+    if (nativeControl.IsActive(GetTickCount64()))
+        focused = nativeControl.focused;
+    // Wine briefly clears its foreground HWND during fullscreen and activation.
+    else if (!foreground)
+        focused = isFocused;
+    const bool wasFocused = isFocused;
+    isFocused = focused && !IsIconic(p->hwnd_);
+    if (isFocused && !wasFocused)
+        Window::SetTopMost(Window::hwnd);
 
     RECT client_rect;
     if (!GetClientRect(p->hwnd_, &client_rect))
@@ -191,10 +205,17 @@ bool Renderer::HandleWindowOrder() {
     POINT top_left = { client_rect.left, client_rect.top };
     POINT bottom_right = { client_rect.right, client_rect.bottom };
 
-    ClientToScreen(p->hwnd_, &top_left);
-    ClientToScreen(p->hwnd_, &bottom_right);
+    if (!ClientToScreen(p->hwnd_, &top_left) || !ClientToScreen(p->hwnd_, &bottom_right))
+        return false;
 
     RECT screen_rect = { top_left.x, top_left.y, bottom_right.x, bottom_right.y };
+    if (screen_rect.right <= screen_rect.left || screen_rect.bottom <= screen_rect.top)
+        return false;
+    static RECT last_rect{};
+    if (memcmp(&screen_rect, &last_rect, sizeof(RECT)) == 0) {
+        Window::SetVisible(isFocused);
+        return true;
+    }
 
     SetWindowPos(
         Window::hwnd,
@@ -203,10 +224,11 @@ bool Renderer::HandleWindowOrder() {
         screen_rect.top,
         screen_rect.right - screen_rect.left,
         screen_rect.bottom - screen_rect.top,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW
+        SWP_NOACTIVATE | SWP_NOOWNERZORDER
     );
 
-    last_rect = window_rect;
+    last_rect = screen_rect;
+    Window::SetVisible(isFocused);
 
     return true;
 }

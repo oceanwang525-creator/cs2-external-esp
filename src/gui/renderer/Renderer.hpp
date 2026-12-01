@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include "NativeControl.hpp"
 
 class Renderer {
 public:
@@ -32,9 +33,11 @@ private:
     void Render();
     bool HandleState();
     bool HandleWindowOrder();
+    void ReadNativeControl();
 private:
     bool isRunning = true;
     bool isOpen = false;
 
     std::atomic<bool> isFocused{false};
+    NativeControl nativeControl;
 };

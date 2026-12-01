@@ -136,7 +136,7 @@ jobs:
       - name: Run C++ protocol, camera and endpoint tests
         run: |
           set -euo pipefail
-          for test in net_protocol net_camera net_endpoint; do
+          for test in net_protocol net_camera net_endpoint native_control; do
             g++ -std=c++20 -O1 -I src "tests/${test}_test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
