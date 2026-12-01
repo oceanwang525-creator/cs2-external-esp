@@ -145,6 +145,8 @@ bool Renderer::HandleState() {
         else
             SetForegroundWindow(Engine::GetProcess()->hwnd_);
 
+        if (this->isOpen)
+            Window::SetVisible(true);
         Window::SetClickthrough(Window::hwnd, !this->isOpen);
         LOGF(INFO, "Host menu {}", this->isOpen ? "opened" : "closed");
 
@@ -182,6 +184,14 @@ bool Renderer::HandleWindowOrder() {
     if (!p)
         return false;
 
+    // The menu must remain visible even while Wine temporarily reports the
+    // game HWND as hidden during a fullscreen transition.
+    if (isOpen) {
+        isFocused = true;
+        Window::SetVisible(true);
+        return true;
+    }
+
     // Fullscreen transitions can replace the game HWND without exiting CS2.
     if ((!IsWindow(p->hwnd_) || !IsWindowVisible(p->hwnd_)) && !p->UpdateHWND()) {
         Window::SetVisible(false);
@@ -207,6 +217,16 @@ bool Renderer::HandleWindowOrder() {
     else if (!foreground)
         focused = isFocused;
     isFocused = focused && !IsIconic(p->hwnd_);
+    static ULONGLONG last_focus_log = 0;
+    const auto focus_now = GetTickCount64();
+    if (focus_now - last_focus_log >= 5000) {
+        last_focus_log = focus_now;
+        LOGF(INFO, "Overlay focus: foreground={} pid={} game={} gameVisible={} gameIconic={} nativeActive={} nativeFocused={} result={} overlayVisible={}",
+            (uintptr_t)foreground, foregroundPid, (uintptr_t)p->hwnd_,
+            IsWindowVisible(p->hwnd_) ? 1 : 0, IsIconic(p->hwnd_) ? 1 : 0,
+            nativeControl.IsActive(focus_now) ? 1 : 0, nativeControl.focused ? 1 : 0,
+            isFocused ? 1 : 0, IsWindowVisible(Window::hwnd) ? 1 : 0);
+    }
 
     RECT client_rect;
     if (!GetClientRect(p->hwnd_, &client_rect))
