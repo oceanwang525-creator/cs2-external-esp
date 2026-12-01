@@ -12,6 +12,32 @@ enum LauncherError: LocalizedError {
     }
 }
 
+final class HostMenu: NSObject {
+    let process: Process
+    var requestedQuit = false
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+
+    init(process: Process) {
+        self.process = process
+        super.init()
+        item.button?.title = "CS2 Host"
+        let menu = NSMenu()
+        let quit = NSMenuItem(title: "退出 Host", action: #selector(stopHost), keyEquivalent: "")
+        quit.target = self
+        menu.addItem(quit)
+        item.menu = menu
+    }
+
+    @objc func stopHost() {
+        requestedQuit = true
+        if process.isRunning {
+            process.terminate()
+        } else {
+            NSApplication.shared.terminate(nil)
+        }
+    }
+}
+
 func parseEnvironment(_ data: Data) throws -> [String: String] {
     guard data.count >= MemoryLayout<Int32>.size else {
         throw LauncherError.message("无法读取应用宝的运行环境。")
@@ -129,7 +155,7 @@ func runHost(arguments: [String]) throws -> Int32 {
     guard lock >= 0 else { throw LauncherError.message("无法创建 Host 运行锁。") }
     defer { close(lock) }
     if !diagnostic && flock(lock, LOCK_EX | LOCK_NB) != 0 {
-        throw LauncherError.message("应用宝 Host 已在运行。使用右 Shift 打开已有菜单，End 退出。")
+        throw LauncherError.message("应用宝 Host 已在运行。使用右 Shift 打开辅助菜单，或通过菜单栏 CS2 Host 退出。")
     }
 
     let process = Process()
@@ -150,7 +176,30 @@ func runHost(arguments: [String]) throws -> Int32 {
         process.standardOutput = handle
         process.standardError = handle
         try process.run()
-        process.waitUntilExit()
+        if arguments.isEmpty {
+            let application = NSApplication.shared
+            application.setActivationPolicy(.accessory)
+            let controller = HostMenu(process: process)
+            process.terminationHandler = { child in
+                DispatchQueue.main.async {
+                    if !controller.requestedQuit && child.terminationStatus != 0 {
+                        let alert = NSAlert()
+                        alert.messageText = "CS2 应用宝 Host"
+                        alert.informativeText = "Host 已退出，退出码 \(child.terminationStatus)。请查看 ~/Library/Application Support/CS2 YYB Host/runtime.log。"
+                        alert.addButton(withTitle: "好")
+                        application.activate(ignoringOtherApps: true)
+                        alert.runModal()
+                    }
+                    application.terminate(nil)
+                }
+            }
+            if !process.isRunning {
+                return process.terminationStatus
+            }
+            withExtendedLifetime(controller) { application.run() }
+        } else {
+            process.waitUntilExit()
+        }
     } else {
         try process.run()
         process.waitUntilExit()

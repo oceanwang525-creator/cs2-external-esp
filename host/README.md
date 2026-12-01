@@ -1,20 +1,62 @@
-# CS2 应用宝 Host
+# Mac 应用宝 CS2 Host 使用教程
 
-适用于 Apple Silicon Mac，通过腾讯应用宝的 Wine 环境启动 Windows Host。需要已安装的应用宝、Steam 和 CS2。
+此安装包适用于 Apple Silicon Mac，最低 macOS 13。需要已安装腾讯应用宝，以及应用宝中的 Steam 和 CS2。
 
-1. 将 DMG 中的 **CS2 YYB Host.app** 拖入 Applications。
-2. 通过腾讯应用宝启动 CS2，进入主菜单。
-3. 打开 **CS2 YYB Host.app**。程序自动沿用正在运行的应用宝 Steam 环境，启动 Host 自身的本地 ESP 绘制和辅助菜单。
-4. 右 Shift 或 Insert 打开辅助菜单。Host 页可按需开启共享并显示房间信息。End 退出。
+Host 使用原来的本地 ImGui 绘制和辅助菜单。在应用宝 Wine 环境中，绘制结果通过逐像素透明位图显示。默认启动本机模式。
 
-本机配置保存在 `~/Library/Application Support/CS2 YYB Host/`。`runtime.log` 保存应用宝引擎的运行日志。房间连接信息只用于当前会话。
+## 安装
 
-应用包使用 ad-hoc 签名。Host 在 Wine 下通过逐像素透明位图显示其自身的 ImGui 绘制。实际游戏数据、透明叠加、全屏行为和热键效果需要在应用宝中验证，此版本作为预览版发布。
+1. 打开 `CS2-YYB-Host-arm64-0.7.1.dmg`。
+2. 将 **CS2 YYB Host.app** 拖到 **Applications**。
+3. 更新已有版本时，先从菜单栏 **CS2 Host → 退出 Host** 关闭旧版本，再替换应用。
 
-在终端中检查游戏进程和模块读取可运行以下命令。
+安装包采用 ad-hoc 签名，尚未经过 Apple 公证。遇到系统阻止打开的提示时，请保留具体提示，便于排查。
+
+## 启动本地辅助
+
+1. 打开腾讯应用宝，从应用宝启动 CS2。
+2. 首次测试建议将游戏设为窗口化或无边框窗口化，进入有机器人的练习地图。
+3. 打开 Applications 中的 **CS2 YYB Host.app**。启动器自动查找应用宝正在使用的 Wine 和 Steam 环境。
+4. 等待初始化完成，回到游戏。按 **右侧 Shift** 打开或关闭原来的辅助菜单，外接键盘也可使用 **Insert**。
+5. 在菜单左下方确认 **Enable** 已勾选。在 **Player** 页设置 **Box**、**Skeleton**、血量和其他显示选项。
+6. 调整后再次按右侧 Shift 收起菜单，返回游戏操作。
+
+本地绘制直接由 Host 完成。该流程使用菜单中的 Player、Combat、World、Settings 等原有页面。各功能在应用宝中的运行效果以实测为准。
+
+## 退出
+
+点击 Mac 菜单栏的 **CS2 Host → 退出 Host**。
+
+带 **End** 键的键盘也可沿用原程序的 End 退出方式。修改设置后，先收起一次辅助菜单，使程序按原有逻辑保存配置。
+
+## 按需使用 Host 共享
+
+需要共享数据时，在原辅助菜单中打开 **Host** 页，设置服务器并启动共享。房间号与 Viewer key 提供给原有的 GeForce NOW Viewer。
+
+本版本的 Viewer 沿用此前的 GeForce NOW 功能。
+
+## 配置与排查
+
+本机文件保存在 `~/Library/Application Support/CS2 YYB Host/`。
+
+- `config.json` 保存本机辅助配置。
+- `runtime.log` 保存应用宝引擎和 Host 运行日志。
+- `scripts/themes.sl` 是随包提供的主题脚本。
+
+提示先启动 CS2 时，请确认游戏是从腾讯应用宝启动，且已进入主菜单。若菜单已出现但人物方框没有显示，请检查 Enable、Box 等开关和当前地图状态。
+
+若仍有黑屏、闪烁或退出问题，先从菜单栏退出 Host，再保留 `runtime.log` 和问题截图。日志可能包含会话连接信息，分享前需脱敏。
+
+可在终端执行以下诊断命令，检查游戏进程、模块和读取权限。
 
 ```sh
 "/Applications/CS2 YYB Host.app/Contents/MacOS/cs2-yyb-host" --probe-game
 ```
 
-输出应包含 `CS2 process opened`、`client.dll module found, memory readable` 和 `engine2.dll module found, memory readable`。需要本机显示模式时，可使用 `--mode=local` 启动。
+正常结果包含 `CS2 process opened`、`client.dll module found, memory readable` 和 `engine2.dll module found, memory readable`。
+
+## 本版本验证范围
+
+已在本机验证应用宝 Wine 中的 Windows Host 启动、CS2 进程打开，以及 client.dll、engine2.dll 的读取。GitHub 验证覆盖 Windows Host 构建与诊断、进程读取回归、缺失字体回退，以及现有 Viewer 和中继测试。
+
+Host 自身的逐像素透明绘制是本次新修改。修改后尚未完成游戏内的方框、骨骼、菜单交互、全屏和各项 Combat 功能验证。本版本以 pre-release 发布。
